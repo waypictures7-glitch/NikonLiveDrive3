@@ -11,13 +11,28 @@ android {
         applicationId = "com.nikonlive.drive"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val fixedKeystore = file("debug.keystore")
+            if (fixedKeystore.exists()) {
+                storeFile = fixedKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -67,6 +82,9 @@ dependencies {
 
     // Offline QR Code generation
     implementation("com.google.zxing:core:3.5.3")
+
+    // Vector SVG watermark rendering (.svg)
+    implementation("com.caverock:androidsvg-aar:1.4")
 
     // Unit Testing
     testImplementation("junit:junit:4.13.2")
