@@ -1,11 +1,17 @@
 package com.nikonlive.drive.model
 
+enum class WatermarkType(val label: String) {
+    TEXT("Teks"),
+    IMAGE("Gambar (PNG / JPG / SVG)")
+}
+
 enum class WatermarkPosition(val label: String) {
     BOTTOM_RIGHT("Kanan Bawah"),
     BOTTOM_LEFT("Kiri Bawah"),
     BOTTOM_CENTER("Tengah Bawah"),
     TOP_RIGHT("Kanan Atas"),
-    TOP_LEFT("Kiri Atas")
+    TOP_LEFT("Kiri Atas"),
+    CENTER("Tengah")
 }
 
 data class ExportSettings(
@@ -15,11 +21,14 @@ data class ExportSettings(
     val renamePrefix: String = "EVENT_",
     val includeCameraModelInName: Boolean = true,
     val watermarkEnabled: Boolean = true,
+    val watermarkType: WatermarkType = WatermarkType.TEXT,
     val watermarkText: String = "© NikonLive",
-    val watermarkOpacity: Int = 180, // 0..255
+    val watermarkImagePath: String = "",
+    val watermarkScalePercent: Int = 20, // 5..50 (% of photo width or text scale)
+    val watermarkOpacity: Int = 190,     // 25..255 (10%..100%)
     val watermarkPosition: WatermarkPosition = WatermarkPosition.BOTTOM_RIGHT,
-    val maxLongEdgePx: Int = 2048, // 0 = original, 2560, 2048, 1600
-    val jpegQuality: Int = 85,     // 50..100
+    val maxLongEdgePx: Int = 2048,       // 0 = original, 2560, 2048, 1600
+    val jpegQuality: Int = 85,           // 50..100
     val sequenceCounter: Int = 1
 ) {
     fun buildOutputFilename(cameraModel: String?, sequenceNumber: Int): String {
