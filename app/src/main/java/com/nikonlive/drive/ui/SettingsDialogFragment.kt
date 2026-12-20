@@ -1,10 +1,13 @@
 package com.nikonlive.drive.ui
 
 import android.app.Activity
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.SeekBar
 import android.widget.Toast
@@ -17,6 +20,10 @@ import com.nikonlive.drive.data.SettingsRepository
 import com.nikonlive.drive.databinding.DialogSettingsBinding
 import com.nikonlive.drive.drive.DriveLinkParser
 import com.nikonlive.drive.model.WatermarkPosition
+import com.nikonlive.drive.model.WatermarkType
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.roundToInt
 
 class SettingsDialogFragment : DialogFragment() {
 
@@ -24,6 +31,7 @@ class SettingsDialogFragment : DialogFragment() {
     private val binding get() = _binding!!
 
     private lateinit var settingsRepo: SettingsRepository
+    private var selectedWatermarkPath: String = ""
 
     private val longEdgeLabels = listOf(
         "2048px (Lightroom Standar — Cepat)",
@@ -40,8 +48,14 @@ class SettingsDialogFragment : DialogFragment() {
             updateAccountUi()
             Toast.makeText(requireContext(), "Akun Google Drive tersambung", Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(requireContext(), "Login Google dibatalkan atau belum setup OAuth Client ID", Toast.LENGTH_LONG).show()
+            Toast.makeText(requireContext(), "Login Google dibatalkan atau SHA-1 belum cocok", Toast.LENGTH_LONG).show()
         }
+    }
+
+    private val watermarkPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) copyWatermarkToInternal(uri)
     }
 
     override fun onCreateView(
@@ -65,6 +79,7 @@ class SettingsDialogFragment : DialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         settingsRepo = SettingsRepository(requireContext())
         val current = settingsRepo.load()
+        selectedWatermarkPath = current.watermarkImagePath
 
         updateAccountUi()
 
@@ -84,6 +99,33 @@ class SettingsDialogFragment : DialogFragment() {
         binding.cbWatermarkEnabled.isChecked = current.watermarkEnabled
         binding.etWatermarkText.setText(current.watermarkText)
 
+        // Watermark Type Spinner (Text vs PNG/JPG/SVG)
+        val typeLabels = WatermarkType.entries.map { it.label }
+        binding.spinnerWatermarkType.adapter = ArrayAdapter(
+            requireContext(),
+            android.R.layout.simple_spinner_dropdown_item,
+            typeLabels
+        )
+        binding.spinnerWatermarkType.setSelection(WatermarkType.entries.indexOf(current.watermarkType))
+        binding.spinnerWatermarkType.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                val isImage = WatermarkType.entries[pos] == WatermarkType.IMAGE
+                binding.panelWatermarkImage.visibility = if (isImage) View.VISIBLE else View.GONE
+                binding.etWatermarkText.visibility = if (isImage) View.GONE else View.VISIBLE
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        binding.tvWatermarkFileName.text = if (selectedWatermarkPath.isNotBlank()) {
+            File(selectedWatermarkPath).name
+        } else {
+            "Belum dipilih"
+        }
+
+        binding.btnPickWatermarkImage.setOnClickListener {
+            watermarkPickerLauncher.launch(arrayOf("image/*", "image/svg+xml"))
+        }
+
         // Watermark Position Spinner
         val posLabels = WatermarkPosition.entries.map { it.label }
         binding.spinnerWatermarkPos.adapter = ArrayAdapter(
@@ -91,7 +133,32 @@ class SettingsDialogFragment : DialogFragment() {
             android.R.layout.simple_spinner_dropdown_item,
             posLabels
         )
-        binding.spinnerWatermarkPos.setSelection(WatermarkPosition.entries.indexOf(current.watermarkPosition))
+        val posIdx = WatermarkPosition.entries.indexOf(current.watermarkPosition).let { if (it >= 0) it else 0 }
+        binding.spinnerWatermarkPos.setSelection(posIdx)
+
+        // Watermark Scale (5%..50% mapped to 0..45)
+        val initialScale = current.watermarkScalePercent.coerceIn(5, 50)
+        binding.seekWatermarkScale.progress = initialScale - 5
+        binding.tvWatermarkScale.text = "$initialScale%"
+        binding.seekWatermarkScale.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                binding.tvWatermarkScale.text = "${progress + 5}%"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+            override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+        })
+
+        // Watermark Opacity (10%..100% mapped to 0..90)
+        val initialOpacityPct = ((current.watermarkOpacity / 255f) * 100f).roundToInt().coerceIn(10, 100)
+        binding.seekWatermarkOpacity.progress = initialOpacityPct - 10
+        binding.tvWatermarkOpacity.text = "$initialOpacityPct%"
+        binding.seekWatermarkOpacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                binding.tvWatermarkOpacity.text = "${progress + 10}%"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+            override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+        })
 
         // Long Edge Resize Spinner
         binding.spinnerLongEdge.adapter = ArrayAdapter(
@@ -117,6 +184,9 @@ class SettingsDialogFragment : DialogFragment() {
         binding.btnSaveSettings.setOnClickListener {
             val rawLink = binding.etDriveLink.text.toString().trim()
             val extractedId = DriveLinkParser.extractFolderId(rawLink).orEmpty()
+            val opacityPct = binding.seekWatermarkOpacity.progress + 10
+            val opacityAlpha = ((opacityPct / 100f) * 255f).roundToInt().coerceIn(25, 255)
+
             val updated = current.copy(
                 driveFolderUrl = rawLink,
                 driveFolderId = extractedId,
@@ -124,7 +194,11 @@ class SettingsDialogFragment : DialogFragment() {
                 renamePrefix = binding.etRenamePrefix.text.toString().trim().ifEmpty { "EVENT_" },
                 includeCameraModelInName = binding.cbIncludeCameraModel.isChecked,
                 watermarkEnabled = binding.cbWatermarkEnabled.isChecked,
+                watermarkType = WatermarkType.entries[binding.spinnerWatermarkType.selectedItemPosition],
                 watermarkText = binding.etWatermarkText.text.toString().trim(),
+                watermarkImagePath = selectedWatermarkPath,
+                watermarkScalePercent = binding.seekWatermarkScale.progress + 5,
+                watermarkOpacity = opacityAlpha,
                 watermarkPosition = WatermarkPosition.entries[binding.spinnerWatermarkPos.selectedItemPosition],
                 maxLongEdgePx = longEdgeValues[binding.spinnerLongEdge.selectedItemPosition],
                 jpegQuality = binding.seekJpegQuality.progress + 50
@@ -132,6 +206,38 @@ class SettingsDialogFragment : DialogFragment() {
             settingsRepo.save(updated)
             Toast.makeText(requireContext(), "Pengaturan disimpan", Toast.LENGTH_SHORT).show()
             dismiss()
+        }
+    }
+
+    private fun copyWatermarkToInternal(uri: Uri) {
+        try {
+            val cr = requireContext().contentResolver
+            val mime = cr.getType(uri).orEmpty()
+            var displayName = "watermark.png"
+            cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val name = c.getString(0)
+                    if (!name.isNullOrBlank()) displayName = name
+                }
+            }
+            val ext = when {
+                mime.contains("svg", ignoreCase = true) || displayName.endsWith(".svg", ignoreCase = true) -> "svg"
+                displayName.endsWith(".jpg", ignoreCase = true) || displayName.endsWith(".jpeg", ignoreCase = true) -> "jpg"
+                displayName.endsWith(".webp", ignoreCase = true) -> "webp"
+                else -> "png"
+            }
+            val wmDir = File(requireContext().filesDir, "watermark").apply { mkdirs() }
+            val dest = File(wmDir, "custom_wm.$ext")
+            cr.openInputStream(uri)?.use { input ->
+                FileOutputStream(dest).use { output -> input.copyTo(output) }
+            }
+            if (dest.exists() && dest.length() > 0L) {
+                selectedWatermarkPath = dest.absolutePath
+                binding.tvWatermarkFileName.text = displayName
+                Toast.makeText(requireContext(), "Watermark dipilih: $displayName", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Exception) {
+            Toast.makeText(requireContext(), "Gagal memuat gambar watermark: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
