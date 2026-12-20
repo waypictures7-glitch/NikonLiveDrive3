@@ -11,10 +11,13 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
 import androidx.exifinterface.media.ExifInterface
+import com.caverock.androidsvg.SVG
 import com.nikonlive.drive.model.EditParams
 import com.nikonlive.drive.model.ExportSettings
 import com.nikonlive.drive.model.WatermarkPosition
+import com.nikonlive.drive.model.WatermarkType
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import kotlin.math.max
 import kotlin.math.min
@@ -23,14 +26,11 @@ import kotlin.math.roundToInt
 
 /**
  * Lightweight, fast image processing engine for real-time preview ColorMatrix
- * and high-quality background export (crop, straighten, color grading, watermark,
- * Lightroom-style resize & JPEG compression).
+ * and high-quality background export (crop, straighten, color grading, text/PNG/JPG/SVG
+ * watermark, Lightroom-style resize & JPEG compression).
  */
 object ImageProcessor {
 
-    /**
-     * Decodes a memory-safe downsampled bitmap for smooth 60fps preview editing.
-     */
     fun decodeSampledBitmap(path: String, maxDimension: Int = 1440): Bitmap? {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, opts)
@@ -68,14 +68,9 @@ object ImageProcessor {
         return rotated
     }
 
-    /**
-     * Builds a composite Android ColorMatrix from standard Lightroom-like controls
-     * so live preview runs instantaneously on the GPU without re-allocating bitmaps.
-     */
     fun buildColorMatrix(params: EditParams): ColorMatrix {
         val result = ColorMatrix()
 
-        // 1. Exposure (EV gain: 2^(ev * 0.55))
         if (params.exposure != 0f) {
             val gain = 2.0.pow((params.exposure * 0.55).toDouble()).toFloat()
             val expMatrix = ColorMatrix(
@@ -89,7 +84,6 @@ object ImageProcessor {
             result.postConcat(expMatrix)
         }
 
-        // 2. Highlights & Shadows (fast tone-curve approximation via offset + subtle scale)
         if (params.highlights != 0f || params.shadows != 0f) {
             val shadowLift = params.shadows * 0.35f
             val highlightScale = 1f + (params.highlights * 0.0022f)
@@ -104,7 +98,6 @@ object ImageProcessor {
             result.postConcat(toneMatrix)
         }
 
-        // 3. Contrast
         if (params.contrast != 0f) {
             val scale = 1f + (params.contrast / 100f) * 0.8f
             val translate = (-0.5f * scale + 0.5f) * 255f
@@ -119,14 +112,12 @@ object ImageProcessor {
             result.postConcat(contrastMatrix)
         }
 
-        // 4. Saturation
         if (params.saturation != 0f) {
             val satMatrix = ColorMatrix()
             satMatrix.setSaturation((1f + params.saturation / 100f).coerceIn(0f, 2f))
             result.postConcat(satMatrix)
         }
 
-        // 5. White Balance Temperature (Warm/Cool) & Tint (Green/Magenta)
         if (params.temperature != 0f || params.tint != 0f) {
             val tempShift = params.temperature * 0.35f
             val tintShift = params.tint * 0.25f
@@ -144,16 +135,6 @@ object ImageProcessor {
         return result
     }
 
-    /**
-     * Full export pipeline executed in background WorkManager:
-     * 1. Decode with optimal resolution target (Lightroom Mobile style)
-     * 2. Apply rotation + straighten (tilt)
-     * 3. Apply crop rectangle
-     * 4. Apply ColorMatrix grading
-     * 5. Resize to maxLongEdgePx
-     * 6. Draw Watermark (if enabled)
-     * 7. Compress to JPEG with chosen quality
-     */
     fun renderForExport(
         sourcePath: String,
         editParams: EditParams,
@@ -164,7 +145,6 @@ object ImageProcessor {
         var working = decodeSampledBitmap(sourcePath, maxDimension = targetMax * 2) ?: return false
 
         try {
-            // 1. Apply 90-degree rotation + tilt straighten
             val totalAngle = (editParams.rotate90Steps * 90f) + editParams.tiltDegrees
             if (totalAngle != 0f) {
                 val rotMatrix = Matrix().apply { postRotate(totalAngle) }
@@ -175,7 +155,6 @@ object ImageProcessor {
                 }
             }
 
-            // 2. Apply normalized crop rectangle
             val left = (editParams.cropLeft.coerceIn(0f, 0.95f) * working.width).roundToInt()
             val top = (editParams.cropTop.coerceIn(0f, 0.95f) * working.height).roundToInt()
             val right = (editParams.cropRight.coerceIn(0.05f, 1f) * working.width).roundToInt()
@@ -191,7 +170,6 @@ object ImageProcessor {
                 }
             }
 
-            // 3. Resize to Lightroom-style long-edge limit
             val longEdge = max(working.width, working.height)
             val outW: Int
             val outH: Int
@@ -212,12 +190,22 @@ object ImageProcessor {
             canvas.drawBitmap(working, null, Rect(0, 0, outW, outH), paint)
             working.recycle()
 
-            // 4. Watermark overlay
-            if (exportSettings.watermarkEnabled && exportSettings.watermarkText.isNotBlank()) {
-                drawTextWatermark(canvas, outW, outH, exportSettings)
+            if (exportSettings.watermarkEnabled) {
+                when (exportSettings.watermarkType) {
+                    WatermarkType.IMAGE -> {
+                        val drewImage = drawImageWatermark(canvas, outW, outH, exportSettings)
+                        if (!drewImage && exportSettings.watermarkText.isNotBlank()) {
+                            drawTextWatermark(canvas, outW, outH, exportSettings)
+                        }
+                    }
+                    WatermarkType.TEXT -> {
+                        if (exportSettings.watermarkText.isNotBlank()) {
+                            drawTextWatermark(canvas, outW, outH, exportSettings)
+                        }
+                    }
+                }
             }
 
-            // 5. Compress to JPEG
             outputFile.parentFile?.mkdirs()
             FileOutputStream(outputFile).use { fos ->
                 finalBitmap.compress(
@@ -234,6 +222,94 @@ object ImageProcessor {
         }
     }
 
+    private fun drawImageWatermark(
+        canvas: Canvas,
+        photoW: Int,
+        photoH: Int,
+        settings: ExportSettings
+    ): Boolean {
+        val path = settings.watermarkImagePath
+        if (path.isBlank()) return false
+        val wmFile = File(path)
+        if (!wmFile.exists() || wmFile.length() <= 0L) return false
+
+        val scaleFraction = settings.watermarkScalePercent.coerceIn(5, 60) / 100f
+        val targetW = (photoW * scaleFraction).roundToInt().coerceAtLeast(32)
+
+        val wmBitmap: Bitmap = try {
+            if (wmFile.name.endsWith(".svg", ignoreCase = true)) {
+                renderSvgToBitmap(wmFile, targetW) ?: return false
+            } else {
+                val raw = BitmapFactory.decodeFile(wmFile.absolutePath) ?: return false
+                val ratio = raw.height.toFloat() / raw.width.toFloat().coerceAtLeast(1f)
+                val targetH = (targetW * ratio).roundToInt().coerceAtLeast(24)
+                val scaled = Bitmap.createScaledBitmap(raw, targetW, targetH, true)
+                if (scaled != raw) raw.recycle()
+                scaled
+            }
+        } catch (_: Exception) {
+            return false
+        }
+
+        val wmW = wmBitmap.width.toFloat()
+        val wmH = wmBitmap.height.toFloat()
+        val margin = (min(photoW, photoH) * 0.035f).coerceAtLeast(16f)
+
+        val x: Float
+        val y: Float
+        when (settings.watermarkPosition) {
+            WatermarkPosition.BOTTOM_RIGHT -> {
+                x = photoW - wmW - margin
+                y = photoH - wmH - margin
+            }
+            WatermarkPosition.BOTTOM_LEFT -> {
+                x = margin
+                y = photoH - wmH - margin
+            }
+            WatermarkPosition.BOTTOM_CENTER -> {
+                x = (photoW - wmW) / 2f
+                y = photoH - wmH - margin
+            }
+            WatermarkPosition.TOP_RIGHT -> {
+                x = photoW - wmW - margin
+                y = margin
+            }
+            WatermarkPosition.TOP_LEFT -> {
+                x = margin
+                y = margin
+            }
+            WatermarkPosition.CENTER -> {
+                x = (photoW - wmW) / 2f
+                y = (photoH - wmH) / 2f
+            }
+        }
+
+        val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            alpha = settings.watermarkOpacity.coerceIn(25, 255)
+        }
+        canvas.drawBitmap(wmBitmap, x, y, wmPaint)
+        wmBitmap.recycle()
+        return true
+    }
+
+    private fun renderSvgToBitmap(svgFile: File, targetW: Int): Bitmap? {
+        val svg = FileInputStream(svgFile).use { SVG.getFromInputStream(it) }
+        val viewBox = svg.documentViewBox
+        val docW = svg.documentWidth.takeIf { it > 0f }
+            ?: viewBox?.width()?.takeIf { it > 0f }
+            ?: 512f
+        val docH = svg.documentHeight.takeIf { it > 0f }
+            ?: viewBox?.height()?.takeIf { it > 0f }
+            ?: 512f
+        val targetH = (targetW * (docH / docW)).roundToInt().coerceAtLeast(24)
+        svg.documentWidth = targetW.toFloat()
+        svg.documentHeight = targetH.toFloat()
+        val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        svg.renderToCanvas(c)
+        return bmp
+    }
+
     private fun drawTextWatermark(
         canvas: Canvas,
         width: Int,
@@ -241,12 +317,13 @@ object ImageProcessor {
         settings: ExportSettings
     ) {
         val text = settings.watermarkText.trim()
-        val textSize = (min(width, height) * 0.036f).coerceIn(20f, 96f)
-        val margin = textSize * 0.9f
+        val sizeScale = settings.watermarkScalePercent.coerceIn(5, 60) / 20f
+        val textSize = (min(width, height) * 0.036f * sizeScale).coerceIn(18f, 140f)
+        val margin = (min(width, height) * 0.035f).coerceAtLeast(18f)
 
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            alpha = settings.watermarkOpacity.coerceIn(40, 255)
+            alpha = settings.watermarkOpacity.coerceIn(25, 255)
             this.textSize = textSize
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             setShadowLayer(4f, 2f, 2f, Color.argb(160, 0, 0, 0))
@@ -279,6 +356,10 @@ object ImageProcessor {
             WatermarkPosition.TOP_LEFT -> {
                 x = margin
                 y = margin + textH
+            }
+            WatermarkPosition.CENTER -> {
+                x = (width - textW) / 2f
+                y = (height + textH) / 2f
             }
         }
         canvas.drawText(text, x, y, textPaint)
