@@ -101,12 +101,12 @@
             android:textColor="@color/text_primary"
             android:textSize="12sp" />
 
-        <!-- Watermark -->
+        <!-- Watermark (Text or PNG/JPG/SVG Image) -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="Watermark"
+            android:text="Watermark (Teks / PNG / JPG / SVG)"
             android:textColor="@color/nikon_yellow"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -115,9 +115,15 @@
             android:id="@+id/cbWatermarkEnabled"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Aktifkan Watermark Teks"
+            android:text="Aktifkan Watermark"
             android:textColor="@color/text_primary"
             android:textSize="12sp" />
+
+        <Spinner
+            android:id="@+id/spinnerWatermarkType"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="4dp" />
 
         <EditText
             android:id="@+id/etWatermarkText"
@@ -129,11 +135,116 @@
             android:textColorHint="@color/text_secondary"
             android:textSize="13sp" />
 
+        <LinearLayout
+            android:id="@+id/panelWatermarkImage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPickWatermarkImage"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:text="Pilih PNG/JPG/SVG"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tvWatermarkFileName"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:ellipsize="middle"
+                android:maxLines="1"
+                android:text="Belum dipilih"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Tata Letak Watermark"
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp" />
+
         <Spinner
             android:id="@+id/spinnerWatermarkPos"
             android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:layout_marginTop="4dp" />
+            android:layout_height="40dp" />
+
+        <!-- Watermark Size -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="86dp"
+                android:layout_height="wrap_content"
+                android:text="Ukuran WM"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <SeekBar
+                android:id="@+id/seekWatermarkScale"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:max="45"
+                android:progress="15" />
+
+            <TextView
+                android:id="@+id/tvWatermarkScale"
+                android:layout_width="42dp"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:text="20%"
+                android:textColor="@color/nikon_yellow"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Watermark Opacity / Transparansi -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="86dp"
+                android:layout_height="wrap_content"
+                android:text="Transparansi"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <SeekBar
+                android:id="@+id/seekWatermarkOpacity"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:max="90"
+                android:progress="65" />
+
+            <TextView
+                android:id="@+id/tvWatermarkOpacity"
+                android:layout_width="42dp"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:text="75%"
+                android:textColor="@color/nikon_yellow"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <!-- Compression ala Lightroom Mobile -->
         <TextView
@@ -159,7 +270,7 @@
             android:orientation="horizontal">
 
             <TextView
-                android:layout_width="wrap_content"
+                android:layout_width="86dp"
                 android:layout_height="wrap_content"
                 android:text="Kualitas JPEG"
                 android:textColor="@color/text_secondary"

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_dark"
@@ -13,19 +14,19 @@
         android:background="@color/surface_dark"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="10dp">
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="8dp">
 
         <View
             android:id="@+id/viewCameraDot"
-            android:layout_width="10dp"
-            android:layout_height="10dp"
+            android:layout_width="9dp"
+            android:layout_height="9dp"
             android:background="@drawable/bg_pill_dark" />
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="7dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -37,7 +38,7 @@
                 android:maxLines="1"
                 android:text="@string/camera_disconnected"
                 android:textColor="@color/text_primary"
-                android:textSize="13sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -46,19 +47,19 @@
                 android:layout_height="wrap_content"
                 android:text="Antrean: 0 • Terkirim: 0"
                 android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:textSize="10sp" />
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnImportPhoto"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:layout_marginEnd="6dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="5dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:minWidth="0dp"
-            android:paddingHorizontal="10dp"
+            android:paddingHorizontal="9dp"
             android:text="@string/btn_import_test"
             android:textSize="11sp" />
 
@@ -66,12 +67,12 @@
             android:id="@+id/btnQrCode"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:layout_marginEnd="6dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="5dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:minWidth="0dp"
-            android:paddingHorizontal="10dp"
+            android:paddingHorizontal="9dp"
             android:text="@string/btn_qr"
             android:textSize="11sp" />
 
@@ -79,11 +80,11 @@
             android:id="@+id/btnSettings"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="wrap_content"
-            android:layout_height="34dp"
+            android:layout_height="32dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:minWidth="0dp"
-            android:paddingHorizontal="10dp"
+            android:paddingHorizontal="9dp"
             android:text="⚙"
             android:textColor="@color/text_primary"
             android:textSize="13sp" />
@@ -115,18 +116,17 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:gravity="center"
-            android:padding="28dp"
+            android:padding="24dp"
             android:text="@string/empty_gallery_hint"
             android:textColor="@color/text_secondary"
-            android:textSize="14sp" />
+            android:textSize="13sp" />
 
-        <!-- Compact Floating Toast Pill for Upload Confirmation -->
         <TextView
             android:id="@+id/tvCompactNotification"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="top|center_horizontal"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="8dp"
             android:background="@drawable/bg_pill_dark"
             android:paddingHorizontal="14dp"
             android:paddingVertical="6dp"
@@ -136,17 +136,17 @@
             android:visibility="gone" />
     </FrameLayout>
 
-    <!-- Filmstrip of Incoming Photos -->
+    <!-- Compact Filmstrip of Incoming Photos -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvFilmstrip"
         android:layout_width="match_parent"
-        android:layout_height="76dp"
+        android:layout_height="66dp"
         android:background="@color/surface_dark"
         android:clipToPadding="false"
         android:paddingHorizontal="8dp"
-        android:paddingVertical="6dp" />
+        android:paddingVertical="4dp" />
 
-    <!-- Preset Strip + Auto-Apply Toggle -->
+    <!-- Fujifilm & User Preset Strip + Auto-Apply Toggle -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -154,12 +154,12 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="8dp"
-        android:paddingVertical="4dp">
+        android:paddingVertical="3dp">
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvPresets"
             android:layout_width="0dp"
-            android:layout_height="36dp"
+            android:layout_height="32dp"
             android:layout_weight="1"
             android:clipToPadding="false" />
 
@@ -168,19 +168,20 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
+            android:minHeight="0dp"
             android:text="Auto"
             android:textColor="@color/text_secondary"
             android:textSize="11sp" />
     </LinearLayout>
 
-    <!-- Editor Tabs (Warna | Crop & Miring) -->
+    <!-- Compact Editor Panel + Send Button Always Visible Above Nav Bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/surface_dark"
         android:orientation="vertical"
-        android:paddingHorizontal="12dp"
-        android:paddingTop="6dp"
+        android:paddingHorizontal="10dp"
+        android:paddingTop="4dp"
         android:paddingBottom="8dp">
 
         <LinearLayout
@@ -193,7 +194,7 @@
                 android:id="@+id/btnTabColor"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="0dp"
-                android:layout_height="34dp"
+                android:layout_height="32dp"
                 android:layout_weight="1"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
@@ -205,7 +206,7 @@
                 android:id="@+id/btnTabCrop"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="0dp"
-                android:layout_height="34dp"
+                android:layout_height="32dp"
                 android:layout_weight="1"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
@@ -217,9 +218,11 @@
                 android:id="@+id/btnResetEdit"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
+                android:layout_height="32dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="8dp"
                 android:text="@string/btn_reset_edit"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
@@ -228,9 +231,11 @@
                 android:id="@+id/btnDeletePhoto"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
+                android:layout_height="32dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="8dp"
                 android:text="@string/btn_delete"
                 android:textColor="@color/accent_red"
                 android:textSize="11sp" />
@@ -315,11 +320,11 @@
 
                 <TextView
                     android:id="@+id/tvSliderLabel"
-                    android:layout_width="76dp"
+                    android:layout_width="70dp"
                     android:layout_height="wrap_content"
                     android:text="Exposure"
                     android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
 
                 <SeekBar
                     android:id="@+id/seekColorValue"
@@ -331,12 +336,12 @@
 
                 <TextView
                     android:id="@+id/tvSliderValue"
-                    android:layout_width="42dp"
+                    android:layout_width="38dp"
                     android:layout_height="wrap_content"
                     android:gravity="end"
                     android:text="0"
                     android:textColor="@color/nikon_yellow"
-                    android:textSize="12sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
@@ -406,11 +411,11 @@
                 android:orientation="horizontal">
 
                 <TextView
-                    android:layout_width="68dp"
+                    android:layout_width="60dp"
                     android:layout_height="wrap_content"
                     android:text="Miring"
                     android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
 
                 <SeekBar
                     android:id="@+id/seekTilt"
@@ -422,24 +427,24 @@
 
                 <TextView
                     android:id="@+id/tvTiltValue"
-                    android:layout_width="40dp"
+                    android:layout_width="36dp"
                     android:layout_height="wrap_content"
                     android:gravity="end"
                     android:text="0°"
                     android:textColor="@color/nikon_yellow"
-                    android:textSize="12sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnRotate90"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="30dp"
                     android:layout_marginStart="6dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:minWidth="0dp"
-                    android:paddingHorizontal="10dp"
+                    android:paddingHorizontal="9dp"
                     android:text="↻ 90°"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -449,26 +454,30 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="6dp"
             android:orientation="horizontal">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSavePreset"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="0dp"
-                android:layout_height="46dp"
+                android:layout_height="42dp"
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
                 android:text="@string/btn_save_preset"
                 android:textColor="@color/text_primary"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSendDrive"
                 android:layout_width="0dp"
-                android:layout_height="46dp"
+                android:layout_height="42dp"
                 android:layout_weight="1.35"
                 android:backgroundTint="@color/nikon_yellow"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
                 android:text="@string/btn_send_drive"
                 android:textColor="@color/bg_dark"
                 android:textSize="13sp"
