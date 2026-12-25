@@ -8,6 +8,7 @@ data class EditParams(
     val saturation: Float = 0f,      // -100f .. +100f
     val temperature: Float = 0f,     // -100f .. +100f
     val tint: Float = 0f,            // -100f .. +100f
+    val faceBrighten: Float = 0f,    // 0f .. 100f (Cerahkan Wajah)
     val tiltDegrees: Float = 0f,     // -45f .. +45f
     val rotate90Steps: Int = 0,      // 0, 1, 2, 3 (x90 deg)
     val cropLeft: Float = 0f,        // normalized 0..1
@@ -24,6 +25,7 @@ data class EditParams(
             saturation == 0f &&
             temperature == 0f &&
             tint == 0f &&
+            faceBrighten == 0f &&
             tiltDegrees == 0f &&
             rotate90Steps == 0 &&
             cropLeft == 0f &&
@@ -40,7 +42,8 @@ data class EditParams(
             shadows = shadows,
             saturation = saturation,
             temperature = temperature,
-            tint = tint
+            tint = tint,
+            faceBrighten = faceBrighten
         )
     }
 }

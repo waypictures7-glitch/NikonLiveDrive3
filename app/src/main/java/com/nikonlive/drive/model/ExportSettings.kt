@@ -14,21 +14,29 @@ enum class WatermarkPosition(val label: String) {
     CENTER("Tengah")
 }
 
+enum class StorageSourceMode(val label: String) {
+    CAMERA_ONLY("Kamera Only (USB OTG)"),
+    SMARTPHONE_ONLY("Smartphone Only (Galeri HP)"),
+    BOTH("Keduanya (Kamera + Simpan ke HP)")
+}
+
 data class ExportSettings(
     val driveFolderUrl: String = "",
     val driveFolderId: String = "",
     val eventTitle: String = "Galeri Live Event",
     val renamePrefix: String = "EVENT_",
     val includeCameraModelInName: Boolean = true,
+    val storageSourceMode: StorageSourceMode = StorageSourceMode.BOTH,
+    val smartphoneSaveScalePercent: Int = 100, // 10..100 (% size saved to Smartphone Pictures)
     val watermarkEnabled: Boolean = true,
     val watermarkType: WatermarkType = WatermarkType.TEXT,
     val watermarkText: String = "© NikonLive",
     val watermarkImagePath: String = "",
-    val watermarkScalePercent: Int = 20, // 5..50 (% of photo width or text scale)
-    val watermarkOpacity: Int = 190,     // 25..255 (10%..100%)
+    val watermarkScalePercent: Int = 20,       // 0..100 (% of photo width)
+    val watermarkOpacity: Int = 190,           // 25..255 (10%..100%)
     val watermarkPosition: WatermarkPosition = WatermarkPosition.BOTTOM_RIGHT,
-    val maxLongEdgePx: Int = 2048,       // 0 = original, 2560, 2048, 1600
-    val jpegQuality: Int = 85,           // 50..100
+    val maxLongEdgePx: Int = 2048,             // 0 = original, 2560, 2048, 1600
+    val jpegQuality: Int = 85,                 // 50..100
     val sequenceCounter: Int = 1
 ) {
     fun buildOutputFilename(cameraModel: String?, sequenceNumber: Int): String {
