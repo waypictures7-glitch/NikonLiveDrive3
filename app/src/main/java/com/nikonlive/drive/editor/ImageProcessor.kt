@@ -311,12 +311,12 @@ object ImageProcessor {
             colorCanvas.drawBitmap(working, null, Rect(0, 0, outW, outH), paint)
             working.recycle()
 
-            // Apply Face Brightening (0..100%)
-            if (editParams.faceBrighten > 0f) {
-                val brightened = applyFaceBrighten(finalBitmap, editParams.faceBrighten)
-                if (brightened != finalBitmap) {
+            // Apply Full Adobe Lightroom Recipe (Presence, Tone Curve, HSL, Color Grading) + Face Brightening
+            if (editParams.needsPixelPipeline()) {
+                val graded = LightroomEngine.applyRecipeAndFace(finalBitmap, editParams)
+                if (graded != finalBitmap) {
                     finalBitmap.recycle()
-                    finalBitmap = brightened
+                    finalBitmap = graded
                 }
             }
 
