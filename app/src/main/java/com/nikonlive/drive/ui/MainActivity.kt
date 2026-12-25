@@ -37,6 +37,7 @@ import com.nikonlive.drive.data.SettingsRepository
 import com.nikonlive.drive.databinding.ActivityMainBinding
 import com.nikonlive.drive.drive.PhotoUploadWorker
 import com.nikonlive.drive.editor.ImageProcessor
+import com.nikonlive.drive.editor.LightroomEngine
 import com.nikonlive.drive.model.EditParams
 import com.nikonlive.drive.model.EditPreset
 import com.nikonlive.drive.model.PhotoItem
@@ -128,10 +129,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        val mode = settingsRepo.load().storageSourceMode
-        if (mode != StorageSourceMode.SMARTPHONE_ONLY) {
-            nikonUsbManager.start()
-        }
+        nikonUsbManager.start()
     }
 
     override fun onStop() {
@@ -140,22 +138,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyStorageSourceModeUi() {
+        // All 3 DigiCam-style storage modes keep Nikon USB OTG active and allow gallery import
+        binding.btnImportPhoto.visibility = View.VISIBLE
         val mode = settingsRepo.load().storageSourceMode
-        when (mode) {
-            StorageSourceMode.CAMERA_ONLY -> {
-                binding.btnImportPhoto.visibility = View.GONE
-                nikonUsbManager.start()
-            }
-            StorageSourceMode.SMARTPHONE_ONLY -> {
-                binding.btnImportPhoto.visibility = View.VISIBLE
-                nikonUsbManager.stop()
-                binding.tvCameraStatus.text = "Mode: Smartphone Only"
-                binding.viewCameraDot.setBackgroundColor(Color.parseColor("#3B82F6"))
-            }
-            StorageSourceMode.BOTH -> {
-                binding.btnImportPhoto.visibility = View.VISIBLE
-                nikonUsbManager.start()
-            }
+        val modeShort = when (mode) {
+            StorageSourceMode.CAMERA_ONLY -> "Simpan: Kamera Only"
+            StorageSourceMode.SMARTPHONE_ONLY -> "Simpan: Smartphone Only"
+            StorageSourceMode.BOTH -> "Simpan: Kamera + HP"
+        }
+        val cam = nikonUsbManager.connectedCamera.value
+        if (cam != null) {
+            binding.tvCameraStatus.text = "${cam.displayLabel()} • $modeShort"
         }
     }
 
@@ -403,12 +396,13 @@ class MainActivity : AppCompatActivity() {
     private fun observeCamera() {
         lifecycleScope.launch {
             nikonUsbManager.connectedCamera.collect { cam ->
-                val mode = settingsRepo.load().storageSourceMode
-                if (mode == StorageSourceMode.SMARTPHONE_ONLY) {
-                    binding.tvCameraStatus.text = "Mode: Smartphone Only"
-                    binding.viewCameraDot.setBackgroundColor(Color.parseColor("#3B82F6"))
-                } else if (cam != null) {
-                    binding.tvCameraStatus.text = cam.displayLabel()
+                if (cam != null) {
+                    val modeShort = when (settingsRepo.load().storageSourceMode) {
+                        StorageSourceMode.CAMERA_ONLY -> "Kamera Only"
+                        StorageSourceMode.SMARTPHONE_ONLY -> "HP Only"
+                        StorageSourceMode.BOTH -> "Kamera+HP"
+                    }
+                    binding.tvCameraStatus.text = "${cam.displayLabel()} • $modeShort"
                     binding.viewCameraDot.setBackgroundColor(Color.parseColor("#22C55E"))
                 } else {
                     binding.tvCameraStatus.text = getString(R.string.camera_disconnected)
@@ -419,17 +413,6 @@ class MainActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             nikonUsbManager.newPhotos.collect { incoming ->
-                val settings = settingsRepo.load()
-                if (settings.storageSourceMode == StorageSourceMode.BOTH) {
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        ImageProcessor.saveCopyToSmartphoneGallery(
-                            context = this@MainActivity,
-                            sourceFile = File(incoming.localPath),
-                            displayName = incoming.originalName,
-                            scalePercent = settings.smartphoneSaveScalePercent
-                        )
-                    }
-                }
                 addIncomingPhoto(incoming)
             }
         }
@@ -562,14 +545,14 @@ class MainActivity : AppCompatActivity() {
         binding.ivPreview.rotation = (p.rotate90Steps * 90f) + p.tiltDegrees
 
         val base = basePreviewBitmap ?: return
-        if (p.faceBrighten <= 0.5f) {
+        if (!p.needsPixelPipeline()) {
             faceRenderJob?.cancel()
             binding.ivPreview.setImageBitmap(base)
         } else {
             faceRenderJob?.cancel()
             faceRenderJob = lifecycleScope.launch {
                 val processed = withContext(Dispatchers.Default) {
-                    ImageProcessor.applyFaceBrighten(base, p.faceBrighten)
+                    LightroomEngine.applyRecipeAndFace(base, p)
                 }
                 facePreviewBitmap?.recycle()
                 facePreviewBitmap = processed
