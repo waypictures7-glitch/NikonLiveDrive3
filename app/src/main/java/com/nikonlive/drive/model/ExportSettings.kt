@@ -14,10 +14,16 @@ enum class WatermarkPosition(val label: String) {
     CENTER("Tengah")
 }
 
+/**
+ * DigiCamControl-style storage target for photos shot on connected Nikon camera:
+ * - CAMERA_ONLY: Keeps photo on camera SD card only (app uses temporary preview cache, not saved to HP Gallery).
+ * - SMARTPHONE_ONLY: Downloads & saves photo to HP Gallery (Pictures/NikonLiveDrive), then removes copy from camera SD card if supported.
+ * - BOTH: Keeps photo on camera SD card AND saves copy to HP Gallery.
+ */
 enum class StorageSourceMode(val label: String) {
-    CAMERA_ONLY("Kamera Only (USB OTG)"),
-    SMARTPHONE_ONLY("Smartphone Only (Galeri HP)"),
-    BOTH("Keduanya (Kamera + Simpan ke HP)")
+    CAMERA_ONLY("Kamera Only (Simpan di SD Kamera saja)"),
+    SMARTPHONE_ONLY("Smartphone Only (Pindah ke HP saja)"),
+    BOTH("Keduanya (SD Kamera + Simpan ke HP)")
 }
 
 data class ExportSettings(
