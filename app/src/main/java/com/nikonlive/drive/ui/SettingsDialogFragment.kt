@@ -19,6 +19,7 @@ import com.google.android.gms.common.api.Scope
 import com.nikonlive.drive.data.SettingsRepository
 import com.nikonlive.drive.databinding.DialogSettingsBinding
 import com.nikonlive.drive.drive.DriveLinkParser
+import com.nikonlive.drive.model.StorageSourceMode
 import com.nikonlive.drive.model.WatermarkPosition
 import com.nikonlive.drive.model.WatermarkType
 import java.io.File
@@ -26,6 +27,8 @@ import java.io.FileOutputStream
 import kotlin.math.roundToInt
 
 class SettingsDialogFragment : DialogFragment() {
+
+    var onSettingsSaved: (() -> Unit)? = null
 
     private var _binding: DialogSettingsBinding? = null
     private val binding get() = _binding!!
@@ -99,6 +102,36 @@ class SettingsDialogFragment : DialogFragment() {
         binding.cbWatermarkEnabled.isChecked = current.watermarkEnabled
         binding.etWatermarkText.setText(current.watermarkText)
 
+        // Storage / Source Mode Spinner
+        val sourceLabels = StorageSourceMode.entries.map { it.label }
+        binding.spinnerStorageSource.adapter = ArrayAdapter(
+            requireContext(),
+            android.R.layout.simple_spinner_dropdown_item,
+            sourceLabels
+        )
+        val srcIdx = StorageSourceMode.entries.indexOf(current.storageSourceMode).let { if (it >= 0) it else 2 }
+        binding.spinnerStorageSource.setSelection(srcIdx)
+        binding.spinnerStorageSource.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                val mode = StorageSourceMode.entries[pos]
+                binding.panelSmartphoneScale.visibility =
+                    if (mode == StorageSourceMode.CAMERA_ONLY) View.GONE else View.VISIBLE
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        // Smartphone Save Scale (10%..100% mapped to 0..90)
+        val initialPhoneScale = current.smartphoneSaveScalePercent.coerceIn(10, 100)
+        binding.seekSmartphoneScale.progress = initialPhoneScale - 10
+        binding.tvSmartphoneScale.text = "$initialPhoneScale%"
+        binding.seekSmartphoneScale.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                binding.tvSmartphoneScale.text = "${progress + 10}%"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+            override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+        })
+
         // Watermark Type Spinner (Text vs PNG/JPG/SVG)
         val typeLabels = WatermarkType.entries.map { it.label }
         binding.spinnerWatermarkType.adapter = ArrayAdapter(
@@ -136,13 +169,13 @@ class SettingsDialogFragment : DialogFragment() {
         val posIdx = WatermarkPosition.entries.indexOf(current.watermarkPosition).let { if (it >= 0) it else 0 }
         binding.spinnerWatermarkPos.setSelection(posIdx)
 
-        // Watermark Scale (5%..50% mapped to 0..45)
-        val initialScale = current.watermarkScalePercent.coerceIn(5, 50)
-        binding.seekWatermarkScale.progress = initialScale - 5
+        // Watermark Scale 0%..100%
+        val initialScale = current.watermarkScalePercent.coerceIn(0, 100)
+        binding.seekWatermarkScale.progress = initialScale
         binding.tvWatermarkScale.text = "$initialScale%"
         binding.seekWatermarkScale.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                binding.tvWatermarkScale.text = "${progress + 5}%"
+                binding.tvWatermarkScale.text = "$progress%"
             }
             override fun onStartTrackingTouch(sb: SeekBar?) = Unit
             override fun onStopTrackingTouch(sb: SeekBar?) = Unit
@@ -191,19 +224,22 @@ class SettingsDialogFragment : DialogFragment() {
                 driveFolderUrl = rawLink,
                 driveFolderId = extractedId,
                 eventTitle = binding.etEventTitle.text.toString().trim().ifEmpty { "Galeri Live Event" },
+                storageSourceMode = StorageSourceMode.entries[binding.spinnerStorageSource.selectedItemPosition],
+                smartphoneSaveScalePercent = binding.seekSmartphoneScale.progress + 10,
                 renamePrefix = binding.etRenamePrefix.text.toString().trim().ifEmpty { "EVENT_" },
                 includeCameraModelInName = binding.cbIncludeCameraModel.isChecked,
                 watermarkEnabled = binding.cbWatermarkEnabled.isChecked,
                 watermarkType = WatermarkType.entries[binding.spinnerWatermarkType.selectedItemPosition],
                 watermarkText = binding.etWatermarkText.text.toString().trim(),
                 watermarkImagePath = selectedWatermarkPath,
-                watermarkScalePercent = binding.seekWatermarkScale.progress + 5,
+                watermarkScalePercent = binding.seekWatermarkScale.progress,
                 watermarkOpacity = opacityAlpha,
                 watermarkPosition = WatermarkPosition.entries[binding.spinnerWatermarkPos.selectedItemPosition],
                 maxLongEdgePx = longEdgeValues[binding.spinnerLongEdge.selectedItemPosition],
                 jpegQuality = binding.seekJpegQuality.progress + 50
             )
             settingsRepo.save(updated)
+            onSettingsSaved?.invoke()
             Toast.makeText(requireContext(), "Pengaturan disimpan", Toast.LENGTH_SHORT).show()
             dismiss()
         }

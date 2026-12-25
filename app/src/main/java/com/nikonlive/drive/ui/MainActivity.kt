@@ -8,6 +8,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.view.View
 import android.widget.EditText
 import android.widget.SeekBar
@@ -30,6 +31,7 @@ import androidx.work.workDataOf
 import com.google.gson.Gson
 import com.nikonlive.drive.R
 import com.nikonlive.drive.camera.NikonUsbManager
+import com.nikonlive.drive.data.LightroomPresetParser
 import com.nikonlive.drive.data.PresetRepository
 import com.nikonlive.drive.data.SettingsRepository
 import com.nikonlive.drive.databinding.ActivityMainBinding
@@ -38,8 +40,10 @@ import com.nikonlive.drive.editor.ImageProcessor
 import com.nikonlive.drive.model.EditParams
 import com.nikonlive.drive.model.EditPreset
 import com.nikonlive.drive.model.PhotoItem
+import com.nikonlive.drive.model.StorageSourceMode
 import com.nikonlive.drive.model.UploadStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,7 +65,9 @@ class MainActivity : AppCompatActivity() {
     private val gson = Gson()
     private val photos = mutableListOf<PhotoItem>()
     private var selectedIndex: Int = -1
-    private var currentPreviewBitmap: Bitmap? = null
+    private var basePreviewBitmap: Bitmap? = null
+    private var facePreviewBitmap: Bitmap? = null
+    private var faceRenderJob: Job? = null
     private var activePreset: EditPreset? = null
 
     private var activeColorTool: ColorTool = ColorTool.EXPOSURE
@@ -71,6 +77,7 @@ class MainActivity : AppCompatActivity() {
 
     private enum class ColorTool(val label: String) {
         EXPOSURE("Exposure"),
+        FACE_BRIGHTEN("Wajah"),
         CONTRAST("Kontras"),
         HIGHLIGHTS("Highlight"),
         SHADOWS("Shadow"),
@@ -81,12 +88,18 @@ class MainActivity : AppCompatActivity() {
 
     private val notificationPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* Optional permission for compact notifications */ }
+    ) { /* Optional permission */ }
 
     private val importPhotoLauncher = registerForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) importFromGalleryUri(uri)
+        ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) importFromGalleryUris(uris)
+    }
+
+    private val importLrPresetLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) importLightroomPresets(uris)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,7 +107,6 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // Ensure top bar & bottom Send button always fit cleanly inside phone screen (Android 15+ safe)
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -111,16 +123,40 @@ class MainActivity : AppCompatActivity() {
         setupEditorControls()
         setupTopBarAndActions()
         observeCamera()
+        applyStorageSourceModeUi()
     }
 
     override fun onStart() {
         super.onStart()
-        nikonUsbManager.start()
+        val mode = settingsRepo.load().storageSourceMode
+        if (mode != StorageSourceMode.SMARTPHONE_ONLY) {
+            nikonUsbManager.start()
+        }
     }
 
     override fun onStop() {
         super.onStop()
         nikonUsbManager.stop()
+    }
+
+    private fun applyStorageSourceModeUi() {
+        val mode = settingsRepo.load().storageSourceMode
+        when (mode) {
+            StorageSourceMode.CAMERA_ONLY -> {
+                binding.btnImportPhoto.visibility = View.GONE
+                nikonUsbManager.start()
+            }
+            StorageSourceMode.SMARTPHONE_ONLY -> {
+                binding.btnImportPhoto.visibility = View.VISIBLE
+                nikonUsbManager.stop()
+                binding.tvCameraStatus.text = "Mode: Smartphone Only"
+                binding.viewCameraDot.setBackgroundColor(Color.parseColor("#3B82F6"))
+            }
+            StorageSourceMode.BOTH -> {
+                binding.btnImportPhoto.visibility = View.VISIBLE
+                nikonUsbManager.start()
+            }
+        }
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -177,7 +213,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupTopBarAndActions() {
         binding.btnSettings.setOnClickListener {
-            SettingsDialogFragment().show(supportFragmentManager, "settings")
+            val dlg = SettingsDialogFragment()
+            dlg.onSettingsSaved = { applyStorageSourceModeUi() }
+            dlg.show(supportFragmentManager, "settings")
         }
         binding.btnQrCode.setOnClickListener {
             QrCodeDialogFragment().show(supportFragmentManager, "qrcode")
@@ -185,8 +223,14 @@ class MainActivity : AppCompatActivity() {
         binding.btnImportPhoto.setOnClickListener {
             importPhotoLauncher.launch("image/*")
         }
+        binding.btnImportLrPreset.setOnClickListener {
+            importLrPresetLauncher.launch(arrayOf("*/*"))
+        }
         binding.btnSavePreset.setOnClickListener {
             promptSavePreset()
+        }
+        binding.btnApplyEdit.setOnClickListener {
+            applyCurrentEditKeepingEditable()
         }
         binding.btnSendDrive.setOnClickListener {
             enqueueSelectedPhotoUpload()
@@ -199,12 +243,60 @@ class MainActivity : AppCompatActivity() {
             filmstripAdapter.notifyItemChanged(selectedIndex)
         }
         binding.btnDeletePhoto.setOnClickListener {
-            deleteSelectedPhoto()
+            deleteSelectedPhotoFromAppOnly()
+        }
+    }
+
+    private fun importLightroomPresets(uris: List<Uri>) {
+        lifecycleScope.launch {
+            var importedCount = 0
+            var lastPreset: EditPreset? = null
+            withContext(Dispatchers.IO) {
+                for (uri in uris) {
+                    try {
+                        val fileName = getDisplayName(uri) ?: "Preset_LR"
+                        val cleanName = fileName
+                            .substringBeforeLast('.')
+                            .trim()
+                            .ifEmpty { "Preset LR" }
+                        val parsed = contentResolver.openInputStream(uri)?.use { stream ->
+                            LightroomPresetParser.parseFromStream(stream)
+                        }
+                        if (parsed != null) {
+                            lastPreset = presetRepo.saveUserPreset(cleanName, parsed)
+                            importedCount++
+                        }
+                    } catch (_: Exception) {
+                        // Skip unreadable files
+                    }
+                }
+            }
+            if (importedCount > 0) {
+                activePreset = lastPreset
+                refreshPresets()
+                lastPreset?.let { applyPresetToSelected(it) }
+                showCompactPill("✓ $importedCount preset Lightroom (.DNG/.XMP) ditambahkan!", "#22C55E")
+            } else {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Tidak ditemukan metadata Lightroom di file tersebut. Pastikan pilih file .dng atau .xmp hasil ekstrak.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun getDisplayName(uri: Uri): String? {
+        return try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
     private fun setupEditorControls() {
-        // Switch between Color & Crop/Tilt tabs
         binding.btnTabColor.setOnClickListener {
             binding.panelColor.visibility = View.VISIBLE
             binding.panelCrop.visibility = View.GONE
@@ -220,10 +312,10 @@ class MainActivity : AppCompatActivity() {
             binding.btnTabColor.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
         }
 
-        // Color tool chip selector
         binding.chipGroupColorTool.setOnCheckedStateChangeListener { _, checkedIds ->
             activeColorTool = when (checkedIds.firstOrNull()) {
                 R.id.chipExposure -> ColorTool.EXPOSURE
+                R.id.chipFaceBrighten -> ColorTool.FACE_BRIGHTEN
                 R.id.chipContrast -> ColorTool.CONTRAST
                 R.id.chipHighlights -> ColorTool.HIGHLIGHTS
                 R.id.chipShadows -> ColorTool.SHADOWS
@@ -236,21 +328,26 @@ class MainActivity : AppCompatActivity() {
             currentPhoto()?.let { syncColorSlider(it.editParams) }
         }
 
-        // Color value seekbar (0..200 -> -100..+100 or -2.0..+2.0 for Exposure)
         binding.seekColorValue.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (!fromUser || isUpdatingSlider) return
                 val photo = currentPhoto() ?: return
-                val delta = (progress - 100).toFloat()
                 val p = photo.editParams
-                photo.editParams = when (activeColorTool) {
-                    ColorTool.EXPOSURE -> p.copy(exposure = delta / 50f)
-                    ColorTool.CONTRAST -> p.copy(contrast = delta)
-                    ColorTool.HIGHLIGHTS -> p.copy(highlights = delta)
-                    ColorTool.SHADOWS -> p.copy(shadows = delta)
-                    ColorTool.SATURATION -> p.copy(saturation = delta)
-                    ColorTool.TEMP -> p.copy(temperature = delta)
-                    ColorTool.TINT -> p.copy(tint = delta)
+                if (activeColorTool == ColorTool.FACE_BRIGHTEN) {
+                    val faceVal = progress.coerceIn(0, 100).toFloat()
+                    photo.editParams = p.copy(faceBrighten = faceVal)
+                } else {
+                    val delta = (progress - 100).toFloat()
+                    photo.editParams = when (activeColorTool) {
+                        ColorTool.EXPOSURE -> p.copy(exposure = delta / 50f)
+                        ColorTool.CONTRAST -> p.copy(contrast = delta)
+                        ColorTool.HIGHLIGHTS -> p.copy(highlights = delta)
+                        ColorTool.SHADOWS -> p.copy(shadows = delta)
+                        ColorTool.SATURATION -> p.copy(saturation = delta)
+                        ColorTool.TEMP -> p.copy(temperature = delta)
+                        ColorTool.TINT -> p.copy(tint = delta)
+                        ColorTool.FACE_BRIGHTEN -> p
+                    }
                 }
                 if (photo.uploadStatus == UploadStatus.NEW) {
                     photo.uploadStatus = UploadStatus.EDITED
@@ -263,7 +360,6 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(sb: SeekBar?) = Unit
         })
 
-        // Crop aspect ratio chips
         binding.chipGroupAspect.setOnCheckedStateChangeListener { _, checkedIds ->
             val ratio = when (checkedIds.firstOrNull()) {
                 R.id.chipRatio1x1 -> 1f
@@ -283,7 +379,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Straighten / Tilt slider (-45..+45 mapped to 0..90)
         binding.seekTilt.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (!fromUser || isUpdatingSlider) return
@@ -308,7 +403,11 @@ class MainActivity : AppCompatActivity() {
     private fun observeCamera() {
         lifecycleScope.launch {
             nikonUsbManager.connectedCamera.collect { cam ->
-                if (cam != null) {
+                val mode = settingsRepo.load().storageSourceMode
+                if (mode == StorageSourceMode.SMARTPHONE_ONLY) {
+                    binding.tvCameraStatus.text = "Mode: Smartphone Only"
+                    binding.viewCameraDot.setBackgroundColor(Color.parseColor("#3B82F6"))
+                } else if (cam != null) {
                     binding.tvCameraStatus.text = cam.displayLabel()
                     binding.viewCameraDot.setBackgroundColor(Color.parseColor("#22C55E"))
                 } else {
@@ -320,6 +419,17 @@ class MainActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             nikonUsbManager.newPhotos.collect { incoming ->
+                val settings = settingsRepo.load()
+                if (settings.storageSourceMode == StorageSourceMode.BOTH) {
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        ImageProcessor.saveCopyToSmartphoneGallery(
+                            context = this@MainActivity,
+                            sourceFile = File(incoming.localPath),
+                            displayName = incoming.originalName,
+                            scalePercent = settings.smartphoneSaveScalePercent
+                        )
+                    }
+                }
                 addIncomingPhoto(incoming)
             }
         }
@@ -338,25 +448,33 @@ class MainActivity : AppCompatActivity() {
         showCompactPill("Foto baru masuk: ${photo.originalName}", "#FFE100")
     }
 
-    private fun importFromGalleryUri(uri: Uri) {
+    private fun importFromGalleryUris(uris: List<Uri>) {
         lifecycleScope.launch {
-            val imported = withContext(Dispatchers.IO) {
+            val importedList = withContext(Dispatchers.IO) {
                 val dir = File(filesDir, "sessions/current").apply { mkdirs() }
-                val dest = File(dir, "IMP_${System.currentTimeMillis()}.jpg")
-                contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(dest).use { output -> input.copyTo(output) }
+                val list = mutableListOf<PhotoItem>()
+                for (uri in uris) {
+                    val dest = File(dir, "IMP_${System.currentTimeMillis()}_${list.size}.jpg")
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(dest).use { output -> input.copyTo(output) }
+                    }
+                    if (dest.exists() && dest.length() > 0L) {
+                        list.add(
+                            PhotoItem(
+                                id = UUID.randomUUID().toString(),
+                                localPath = dest.absolutePath,
+                                originalName = getDisplayName(uri) ?: dest.name,
+                                cameraModel = nikonUsbManager.connectedCamera.value?.modelName ?: "Nikon",
+                                capturedAtMillis = System.currentTimeMillis()
+                            )
+                        )
+                    }
                 }
-                if (dest.exists() && dest.length() > 0L) {
-                    PhotoItem(
-                        id = UUID.randomUUID().toString(),
-                        localPath = dest.absolutePath,
-                        originalName = dest.name,
-                        cameraModel = nikonUsbManager.connectedCamera.value?.modelName ?: "Nikon",
-                        capturedAtMillis = System.currentTimeMillis()
-                    )
-                } else null
+                list
             }
-            if (imported != null) addIncomingPhoto(imported)
+            for (item in importedList) {
+                addIncomingPhoto(item)
+            }
         }
     }
 
@@ -375,10 +493,13 @@ class MainActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             val bmp = withContext(Dispatchers.IO) {
-                ImageProcessor.decodeSampledBitmap(photo.localPath, maxDimension = 1440)
+                ImageProcessor.decodeSampledBitmap(photo.localPath, maxDimension = 1280)
             }
-            currentPreviewBitmap?.recycle()
-            currentPreviewBitmap = bmp
+            faceRenderJob?.cancel()
+            facePreviewBitmap?.recycle()
+            facePreviewBitmap = null
+            basePreviewBitmap?.recycle()
+            basePreviewBitmap = bmp
             binding.ivPreview.setImageBitmap(bmp)
             syncEditorUiToPhoto(photo)
         }
@@ -402,16 +523,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun syncColorSlider(p: EditParams) {
         isUpdatingSlider = true
-        val progress = when (activeColorTool) {
-            ColorTool.EXPOSURE -> (p.exposure * 50f + 100f).roundToInt()
-            ColorTool.CONTRAST -> (p.contrast + 100f).roundToInt()
-            ColorTool.HIGHLIGHTS -> (p.highlights + 100f).roundToInt()
-            ColorTool.SHADOWS -> (p.shadows + 100f).roundToInt()
-            ColorTool.SATURATION -> (p.saturation + 100f).roundToInt()
-            ColorTool.TEMP -> (p.temperature + 100f).roundToInt()
-            ColorTool.TINT -> (p.tint + 100f).roundToInt()
-        }.coerceIn(0, 200)
-        binding.seekColorValue.progress = progress
+        if (activeColorTool == ColorTool.FACE_BRIGHTEN) {
+            binding.seekColorValue.max = 100
+            binding.seekColorValue.progress = p.faceBrighten.roundToInt().coerceIn(0, 100)
+        } else {
+            binding.seekColorValue.max = 200
+            val progress = when (activeColorTool) {
+                ColorTool.EXPOSURE -> (p.exposure * 50f + 100f).roundToInt()
+                ColorTool.CONTRAST -> (p.contrast + 100f).roundToInt()
+                ColorTool.HIGHLIGHTS -> (p.highlights + 100f).roundToInt()
+                ColorTool.SHADOWS -> (p.shadows + 100f).roundToInt()
+                ColorTool.SATURATION -> (p.saturation + 100f).roundToInt()
+                ColorTool.TEMP -> (p.temperature + 100f).roundToInt()
+                ColorTool.TINT -> (p.tint + 100f).roundToInt()
+                ColorTool.FACE_BRIGHTEN -> 0
+            }.coerceIn(0, 200)
+            binding.seekColorValue.progress = progress
+        }
         updateSliderValueText(p)
         isUpdatingSlider = false
     }
@@ -419,6 +547,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateSliderValueText(p: EditParams) {
         binding.tvSliderValue.text = when (activeColorTool) {
             ColorTool.EXPOSURE -> String.format("%.1f", p.exposure)
+            ColorTool.FACE_BRIGHTEN -> "${p.faceBrighten.roundToInt()}%"
             ColorTool.CONTRAST -> p.contrast.roundToInt().toString()
             ColorTool.HIGHLIGHTS -> p.highlights.roundToInt().toString()
             ColorTool.SHADOWS -> p.shadows.roundToInt().toString()
@@ -431,6 +560,22 @@ class MainActivity : AppCompatActivity() {
     private fun applyLivePreviewTransform(p: EditParams) {
         binding.ivPreview.colorFilter = ColorMatrixColorFilter(ImageProcessor.buildColorMatrix(p))
         binding.ivPreview.rotation = (p.rotate90Steps * 90f) + p.tiltDegrees
+
+        val base = basePreviewBitmap ?: return
+        if (p.faceBrighten <= 0.5f) {
+            faceRenderJob?.cancel()
+            binding.ivPreview.setImageBitmap(base)
+        } else {
+            faceRenderJob?.cancel()
+            faceRenderJob = lifecycleScope.launch {
+                val processed = withContext(Dispatchers.Default) {
+                    ImageProcessor.applyFaceBrighten(base, p.faceBrighten)
+                }
+                facePreviewBitmap?.recycle()
+                facePreviewBitmap = processed
+                binding.ivPreview.setImageBitmap(processed)
+            }
+        }
     }
 
     private fun applyPresetToSelected(preset: EditPreset) {
@@ -442,6 +587,30 @@ class MainActivity : AppCompatActivity() {
         }
         syncEditorUiToPhoto(photo)
         showCompactPill("Preset diterapkan: ${preset.name}", "#FFE100")
+    }
+
+    /**
+     * "Terapkan" button on screen: commits active edit/preset to the current photo
+     * while keeping all color & face sliders fully editable for further fine-tuning.
+     */
+    private fun applyCurrentEditKeepingEditable() {
+        val photo = currentPhoto()
+        if (photo == null) {
+            Toast.makeText(this, "Pilih foto terlebih dahulu", Toast.LENGTH_SHORT).show()
+            return
+        }
+        photo.uploadStatus = UploadStatus.EDITED
+        filmstripAdapter.notifyItemChanged(selectedIndex)
+        applyLivePreviewTransform(photo.editParams)
+        // Return focus smoothly to color tab so user can continue fine-tuning anytime
+        if (binding.panelCrop.visibility == View.VISIBLE) {
+            binding.panelCrop.visibility = View.GONE
+            binding.cropOverlay.visibility = View.GONE
+            binding.panelColor.visibility = View.VISIBLE
+            binding.btnTabColor.setTextColor(ContextCompat.getColor(this, R.color.nikon_yellow))
+            binding.btnTabCrop.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+        }
+        showCompactPill("✓ Edit diterapkan — warna tetap bisa diatur ulang", "#22C55E")
     }
 
     private fun promptSavePreset() {
@@ -471,10 +640,6 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /**
-     * Enqueues background upload via WorkManager and immediately lets the user
-     * move on to edit the next photo without blocking.
-     */
     private fun enqueueSelectedPhotoUpload() {
         val photo = currentPhoto()
         if (photo == null) {
@@ -513,7 +678,6 @@ class MainActivity : AppCompatActivity() {
         val wm = WorkManager.getInstance(this)
         wm.enqueue(request)
 
-        // Observe work result asynchronously while user edits the next photo
         wm.getWorkInfoByIdLiveData(request.id).observe(this) { info ->
             if (info == null) return@observe
             val idx = photos.indexOfFirst { it.id == photo.id }
@@ -552,20 +716,28 @@ class MainActivity : AppCompatActivity() {
 
         showCompactPill("Mengirim di latar belakang… lanjut edit foto lain!", "#3B82F6")
 
-        // Auto-advance to next unedited photo if available for blazing-fast event workflow
         val nextIdx = photos.indexOfFirst { it.uploadStatus == UploadStatus.NEW || it.uploadStatus == UploadStatus.EDITED }
         if (nextIdx >= 0 && nextIdx != selectedIndex) {
             selectPhoto(nextIdx)
         }
     }
 
-    private fun deleteSelectedPhoto() {
+    /**
+     * Deletes the photo ONLY from the app's active list (and its temporary internal cache copy).
+     * Never deletes original files saved in Smartphone public storage / Gallery.
+     */
+    private fun deleteSelectedPhotoFromAppOnly() {
         if (selectedIndex !in photos.indices) return
         val removed = photos.removeAt(selectedIndex)
-        File(removed.localPath).delete()
+        val internalSessionsRoot = File(filesDir, "sessions").canonicalPath
+        val targetFile = File(removed.localPath)
+        if (targetFile.canonicalPath.startsWith(internalSessionsRoot)) {
+            targetFile.delete()
+        }
         val nextSelect = if (photos.isEmpty()) -1 else selectedIndex.coerceAtMost(photos.lastIndex)
         filmstripAdapter.submitPhotos(photos, nextSelect)
         selectPhoto(nextSelect)
+        showCompactPill("Dihapus dari aplikasi (file di HP tetap aman)", "#9AA4B2")
     }
 
     private fun updateQueueHeader() {
