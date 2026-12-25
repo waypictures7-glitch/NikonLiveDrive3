@@ -13,7 +13,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Pengaturan Kirim &amp; Google Drive"
+            android:text="Pengaturan Kirim, Sumber &amp; Watermark"
             android:textColor="@color/nikon_yellow"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -73,6 +73,69 @@
             android:textColorHint="@color/text_secondary"
             android:textSize="13sp" />
 
+        <!-- Source & Smartphone Storage Options -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Sumber Foto &amp; Penyimpanan Smartphone"
+            android:textColor="@color/nikon_yellow"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <Spinner
+            android:id="@+id/spinnerStorageSource"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="4dp" />
+
+        <LinearLayout
+            android:id="@+id/panelSmartphoneScale"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="112dp"
+                    android:layout_height="wrap_content"
+                    android:text="Ukuran Simpan HP"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <SeekBar
+                    android:id="@+id/seekSmartphoneScale"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:max="90"
+                    android:progress="90" />
+
+                <TextView
+                    android:id="@+id/tvSmartphoneScale"
+                    android:layout_width="42dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:text="100%"
+                    android:textColor="@color/nikon_yellow"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="File yang dihapus di aplikasi TIDAK akan menghapus file asli di penyimpanan HP."
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp" />
+        </LinearLayout>
+
         <!-- Rename Pattern -->
         <TextView
             android:layout_width="wrap_content"
@@ -101,7 +164,7 @@
             android:textColor="@color/text_primary"
             android:textSize="12sp" />
 
-        <!-- Watermark (Text or PNG/JPG/SVG Image) -->
+        <!-- Watermark (Text or PNG/JPG/SVG Image, Size 0-100%) -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -178,7 +241,7 @@
             android:layout_width="match_parent"
             android:layout_height="40dp" />
 
-        <!-- Watermark Size -->
+        <!-- Watermark Size 0..100% -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -198,8 +261,8 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:max="45"
-                android:progress="15" />
+                android:max="100"
+                android:progress="20" />
 
             <TextView
                 android:id="@+id/tvWatermarkScale"

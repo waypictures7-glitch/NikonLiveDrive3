@@ -140,13 +140,13 @@
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvFilmstrip"
         android:layout_width="match_parent"
-        android:layout_height="66dp"
+        android:layout_height="64dp"
         android:background="@color/surface_dark"
         android:clipToPadding="false"
         android:paddingHorizontal="8dp"
         android:paddingVertical="4dp" />
 
-    <!-- Fujifilm & User Preset Strip + Auto-Apply Toggle -->
+    <!-- Lightroom Preset Strip + Import .DNG/.XMP Button + Auto-Apply Toggle -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -155,6 +155,19 @@
         android:orientation="horizontal"
         android:paddingHorizontal="8dp"
         android:paddingVertical="3dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnImportLrPreset"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginEnd="6dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="8dp"
+            android:text="+ DNG/XMP"
+            android:textSize="10sp" />
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvPresets"
@@ -174,7 +187,7 @@
             android:textSize="11sp" />
     </LinearLayout>
 
-    <!-- Compact Editor Panel + Send Button Always Visible Above Nav Bar -->
+    <!-- Compact Editor Panel + Terapkan & Kirim ke Drive Buttons -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -241,7 +254,7 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Panel A: Color Grading Controls -->
+        <!-- Panel A: Color Grading + Cerahkan Wajah (0-100%) -->
         <LinearLayout
             android:id="@+id/panelColor"
             android:layout_width="match_parent"
@@ -267,6 +280,13 @@
                         android:layout_height="wrap_content"
                         android:checked="true"
                         android:text="Exposure" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chipFaceBrighten"
+                        style="@style/Widget.Material3.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Cerahkan Wajah" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipContrast"
@@ -320,7 +340,7 @@
 
                 <TextView
                     android:id="@+id/tvSliderLabel"
-                    android:layout_width="70dp"
+                    android:layout_width="76dp"
                     android:layout_height="wrap_content"
                     android:text="Exposure"
                     android:textColor="@color/text_secondary"
@@ -336,7 +356,7 @@
 
                 <TextView
                     android:id="@+id/tvSliderValue"
-                    android:layout_width="38dp"
+                    android:layout_width="42dp"
                     android:layout_height="wrap_content"
                     android:gravity="end"
                     android:text="0"
@@ -450,7 +470,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Bottom Primary Actions: Save Preset & Send to Google Drive -->
+        <!-- Bottom Primary Actions: Simpan Preset | Terapkan | Kirim ke Drive -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -462,13 +482,28 @@
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="0dp"
                 android:layout_height="42dp"
-                android:layout_marginEnd="8dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="0.95"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:paddingHorizontal="6dp"
+                android:text="Simpan"
+                android:textColor="@color/text_primary"
+                android:textSize="11sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnApplyEdit"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
-                android:text="@string/btn_save_preset"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp" />
+                android:paddingHorizontal="6dp"
+                android:text="Terapkan"
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSendDrive"
@@ -478,9 +513,10 @@
                 android:backgroundTint="@color/nikon_yellow"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
+                android:paddingHorizontal="6dp"
                 android:text="@string/btn_send_drive"
                 android:textColor="@color/bg_dark"
-                android:textSize="13sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
