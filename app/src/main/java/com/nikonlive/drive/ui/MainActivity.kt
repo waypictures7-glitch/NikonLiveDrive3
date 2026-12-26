@@ -42,7 +42,6 @@ import com.nikonlive.drive.editor.LightroomEngine
 import com.nikonlive.drive.model.EditParams
 import com.nikonlive.drive.model.EditPreset
 import com.nikonlive.drive.model.PhotoItem
-import com.nikonlive.drive.model.StorageSourceMode
 import com.nikonlive.drive.model.UploadStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -125,7 +124,7 @@ class MainActivity : AppCompatActivity() {
         setupEditorControls()
         setupTopBarAndActions()
         observeCamera()
-        applyStorageSourceModeUi()
+        refreshCameraStatusHeader()
         nikonUsbManager.start()
     }
 
@@ -140,23 +139,12 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun applyStorageSourceModeUi() {
-        // All 3 DigiCam-style storage modes keep Nikon USB OTG active and allow gallery import
-        binding.btnImportPhoto.visibility = View.VISIBLE
-        refreshCameraStatusHeader()
-    }
-
     private fun refreshCameraStatusHeader() {
         val cam = nikonUsbManager.connectedCamera.value
         if (cam != null) {
-            val modeShort = when (settingsRepo.load().storageSourceMode) {
-                StorageSourceMode.CAMERA_ONLY -> "Kamera Only"
-                StorageSourceMode.SMARTPHONE_ONLY -> "HP Only"
-                StorageSourceMode.BOTH -> "Kamera+HP"
-            }
             val count = nikonUsbManager.liveFileCount.value
             val countPart = if (count > 0) " • $count file" else ""
-            binding.tvCameraStatus.text = "${cam.displayLabel()}$countPart • $modeShort"
+            binding.tvCameraStatus.text = "${cam.displayLabel()}$countPart"
             binding.viewCameraDot.setBackgroundColor(Color.parseColor("#22C55E"))
         } else {
             binding.tvCameraStatus.text = getString(R.string.camera_disconnected)
@@ -237,7 +225,7 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnSettings.setOnClickListener {
             val dlg = SettingsDialogFragment()
-            dlg.onSettingsSaved = { applyStorageSourceModeUi() }
+            dlg.onSettingsSaved = { refreshCameraStatusHeader() }
             dlg.show(supportFragmentManager, "settings")
         }
         binding.btnQrCode.setOnClickListener {

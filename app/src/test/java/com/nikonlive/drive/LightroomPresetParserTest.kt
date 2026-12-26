@@ -4,7 +4,6 @@ import com.nikonlive.drive.data.LightroomPresetParser
 import com.nikonlive.drive.editor.LightroomEngine
 import com.nikonlive.drive.model.CurvePoint
 import com.nikonlive.drive.model.ExportSettings
-import com.nikonlive.drive.model.StorageSourceMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -96,11 +95,9 @@ class LightroomPresetParserTest {
     fun supportsFullWatermarkRangeAndStorageModes() {
         val settings = ExportSettings(
             watermarkScalePercent = 100,
-            storageSourceMode = StorageSourceMode.SMARTPHONE_ONLY,
             smartphoneSaveScalePercent = 50
         )
         assertEquals(100, settings.watermarkScalePercent)
-        assertEquals(StorageSourceMode.SMARTPHONE_ONLY, settings.storageSourceMode)
         assertEquals(50, settings.smartphoneSaveScalePercent)
     }
 }

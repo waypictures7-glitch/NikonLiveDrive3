@@ -19,7 +19,6 @@ import com.google.android.gms.common.api.Scope
 import com.nikonlive.drive.data.SettingsRepository
 import com.nikonlive.drive.databinding.DialogSettingsBinding
 import com.nikonlive.drive.drive.DriveLinkParser
-import com.nikonlive.drive.model.StorageSourceMode
 import com.nikonlive.drive.model.WatermarkPosition
 import com.nikonlive.drive.model.WatermarkType
 import java.io.File
@@ -101,24 +100,6 @@ class SettingsDialogFragment : DialogFragment() {
         binding.cbIncludeCameraModel.isChecked = current.includeCameraModelInName
         binding.cbWatermarkEnabled.isChecked = current.watermarkEnabled
         binding.etWatermarkText.setText(current.watermarkText)
-
-        // Storage / Source Mode Spinner
-        val sourceLabels = StorageSourceMode.entries.map { it.label }
-        binding.spinnerStorageSource.adapter = ArrayAdapter(
-            requireContext(),
-            android.R.layout.simple_spinner_dropdown_item,
-            sourceLabels
-        )
-        val srcIdx = StorageSourceMode.entries.indexOf(current.storageSourceMode).let { if (it >= 0) it else 2 }
-        binding.spinnerStorageSource.setSelection(srcIdx)
-        binding.spinnerStorageSource.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                val mode = StorageSourceMode.entries[pos]
-                binding.panelSmartphoneScale.visibility =
-                    if (mode == StorageSourceMode.CAMERA_ONLY) View.GONE else View.VISIBLE
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-        }
 
         // Smartphone Save Scale (10%..100% mapped to 0..90)
         val initialPhoneScale = current.smartphoneSaveScalePercent.coerceIn(10, 100)
@@ -224,7 +205,6 @@ class SettingsDialogFragment : DialogFragment() {
                 driveFolderUrl = rawLink,
                 driveFolderId = extractedId,
                 eventTitle = binding.etEventTitle.text.toString().trim().ifEmpty { "Galeri Live Event" },
-                storageSourceMode = StorageSourceMode.entries[binding.spinnerStorageSource.selectedItemPosition],
                 smartphoneSaveScalePercent = binding.seekSmartphoneScale.progress + 10,
                 renamePrefix = binding.etRenamePrefix.text.toString().trim().ifEmpty { "EVENT_" },
                 includeCameraModelInName = binding.cbIncludeCameraModel.isChecked,

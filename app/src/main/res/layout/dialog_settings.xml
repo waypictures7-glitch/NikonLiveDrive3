@@ -73,21 +73,23 @@
             android:textColorHint="@color/text_secondary"
             android:textSize="13sp" />
 
-        <!-- Source & Smartphone Storage Options -->
+        <!-- Automatic Dual-Storage (Camera SD Original + Lightweight Smartphone Copy) -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Sumber Foto &amp; Penyimpanan Smartphone"
+            android:text="Penyimpanan Otomatis (Kamera + HP)"
             android:textColor="@color/nikon_yellow"
             android:textSize="13sp"
             android:textStyle="bold" />
 
-        <Spinner
-            android:id="@+id/spinnerStorageSource"
+        <TextView
             android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:layout_marginTop="4dp" />
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Setiap jepretan otomatis tetap tersimpan asli di SD Kamera + salinan ringan di HP (Pictures/NikonLiveDrive)."
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp" />
 
         <LinearLayout
             android:id="@+id/panelSmartphoneScale"
@@ -131,7 +133,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="File yang dihapus di aplikasi TIDAK akan menghapus file asli di penyimpanan HP."
+                android:text="Menghapus foto di aplikasi TIDAK akan menghapus file asli di kamera maupun di HP."
                 android:textColor="@color/text_secondary"
                 android:textSize="10sp" />
         </LinearLayout>
