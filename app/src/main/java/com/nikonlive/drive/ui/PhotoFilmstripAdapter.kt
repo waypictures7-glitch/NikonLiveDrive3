@@ -1,19 +1,24 @@
 package com.nikonlive.drive.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.util.LruCache
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.nikonlive.drive.databinding.ItemPhotoThumbBinding
 import com.nikonlive.drive.model.PhotoItem
 import com.nikonlive.drive.model.UploadStatus
+import kotlin.math.max
 
 class PhotoFilmstripAdapter(
     private val onSelect: (Int) -> Unit
 ) : RecyclerView.Adapter<PhotoFilmstripAdapter.ThumbHolder>() {
 
     private val items = mutableListOf<PhotoItem>()
+    private val thumbCache = LruCache<String, Bitmap>(48)
+
     var selectedIndex: Int = -1
         private set
 
@@ -33,7 +38,7 @@ class PhotoFilmstripAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ThumbHolder {
         val binding = ItemPhotoThumbBinding.inflate(LayoutInflater.from(parent.context), parent, false)
-        return ThumbHolder(binding)
+        return ThumbHolder(binding, thumbCache)
     }
 
     override fun getItemCount(): Int = items.size
@@ -44,11 +49,22 @@ class PhotoFilmstripAdapter(
         }
     }
 
-    class ThumbHolder(private val binding: ItemPhotoThumbBinding) : RecyclerView.ViewHolder(binding.root) {
+    class ThumbHolder(
+        private val binding: ItemPhotoThumbBinding,
+        private val thumbCache: LruCache<String, Bitmap>
+    ) : RecyclerView.ViewHolder(binding.root) {
+
         fun bind(item: PhotoItem, isSelected: Boolean, onClick: () -> Unit) {
-            val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
-            val thumb = BitmapFactory.decodeFile(item.localPath, opts)
-            binding.ivThumb.setImageBitmap(thumb)
+            val cached = thumbCache.get(item.localPath)
+            if (cached != null && !cached.isRecycled) {
+                binding.ivThumb.setImageBitmap(cached)
+            } else {
+                val decoded = decodeTinyThumb(item.localPath)
+                if (decoded != null) {
+                    thumbCache.put(item.localPath, decoded)
+                }
+                binding.ivThumb.setImageBitmap(decoded)
+            }
 
             binding.tvThumbStatus.text = item.uploadStatus.badgeText
             val statusColor = when (item.uploadStatus) {
@@ -63,6 +79,21 @@ class PhotoFilmstripAdapter(
                 if (isSelected) Color.parseColor("#FFE100") else Color.parseColor("#252A34")
             )
             binding.root.setOnClickListener { onClick() }
+        }
+
+        private fun decodeTinyThumb(path: String): Bitmap? {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (max(bounds.outWidth, bounds.outHeight) / sample > 180) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            return BitmapFactory.decodeFile(path, opts)
         }
     }
 }

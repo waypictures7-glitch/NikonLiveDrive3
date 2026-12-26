@@ -1,6 +1,7 @@
 package com.nikonlive.drive.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -125,16 +126,18 @@ class MainActivity : AppCompatActivity() {
         setupTopBarAndActions()
         observeCamera()
         applyStorageSourceModeUi()
-    }
-
-    override fun onStart() {
-        super.onStart()
         nikonUsbManager.start()
     }
 
-    override fun onStop() {
-        super.onStop()
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        nikonUsbManager.scanConnectedDevices()
+    }
+
+    override fun onDestroy() {
         nikonUsbManager.stop()
+        super.onDestroy()
     }
 
     private fun applyStorageSourceModeUi() {
@@ -205,6 +208,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupTopBarAndActions() {
+        binding.tvCameraStatus.setOnClickListener {
+            nikonUsbManager.scanConnectedDevices()
+            showCompactPill("Memindai ulang kamera Nikon…", "#FFE100")
+        }
         binding.btnSettings.setOnClickListener {
             val dlg = SettingsDialogFragment()
             dlg.onSettingsSaved = { applyStorageSourceModeUi() }
