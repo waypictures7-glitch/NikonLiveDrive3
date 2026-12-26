@@ -11,8 +11,8 @@ android {
         applicationId = "com.nikonlive.drive"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "4.0.0"
+        versionCode = 5
+        versionName = "4.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -68,12 +68,24 @@ dependencies {
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
 
+    // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // Google Sign-In for Google Drive OAuth2
     implementation("com.google.android.gms:play-services-auth:21.2.0")
+
+    // Lightweight HTTP client for Google Drive REST API v3
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // JSON serialization for Presets & Drive API
     implementation("com.google.code.gson:gson:2.11.0")
+
+    // Offline QR Code generation
     implementation("com.google.zxing:core:3.5.3")
+
+    // Vector SVG watermark rendering (.svg)
     implementation("com.caverock:androidsvg-aar:1.4")
 
+    // Unit Testing
     testImplementation("junit:junit:4.13.2")
 }

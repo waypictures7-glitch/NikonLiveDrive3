@@ -66,11 +66,11 @@ class LightroomPresetParserTest {
         assertEquals(18f, recipe.clarity, 0.01f)
         assertEquals(8f, recipe.dehaze, 0.01f)
         assertEquals(20f, recipe.vibrance, 0.01f)
-        assertEquals(4, recipe.toneCurveRgb.size)
-        assertEquals(14f, recipe.toneCurveRgb[0].y, 0.01f)
-        assertEquals(-8f, recipe.hslHue[1], 0.01f)   // Orange Hue
-        assertEquals(-35f, recipe.hslSat[3], 0.01f)  // Green Sat
-        assertEquals(18f, recipe.hslLum[1], 0.01f)   // Orange Lum
+        assertEquals(4, recipe.safeToneCurveRgb().size)
+        assertEquals(14f, recipe.safeToneCurveRgb()[0].y, 0.01f)
+        assertEquals(-8f, recipe.safeHslHue()[1], 0.01f)   // Orange Hue
+        assertEquals(-35f, recipe.safeHslSat()[3], 0.01f)  // Green Sat
+        assertEquals(18f, recipe.safeHslLum()[1], 0.01f)   // Orange Lum
         assertEquals(215f, recipe.gradeShadowHue, 0.01f)
         assertEquals(14f, recipe.gradeShadowSat, 0.01f)
         assertEquals(65f, recipe.gradeBlending, 0.01f)

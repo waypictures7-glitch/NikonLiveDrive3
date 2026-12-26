@@ -475,13 +475,11 @@ class MainActivity : AppCompatActivity() {
         binding.tvEmptyHint.visibility = View.GONE
 
         lifecycleScope.launch {
-            val bmp = withContext(Dispatchers.IO) {
-                ImageProcessor.decodeSampledBitmap(photo.localPath, maxDimension = 1280)
-            }
             faceRenderJob?.cancel()
-            facePreviewBitmap?.recycle()
+            val bmp = withContext(Dispatchers.IO) {
+                ImageProcessor.decodeSampledBitmap(photo.localPath, maxDimension = 960)
+            }
             facePreviewBitmap = null
-            basePreviewBitmap?.recycle()
             basePreviewBitmap = bmp
             binding.ivPreview.setImageBitmap(bmp)
             syncEditorUiToPhoto(photo)
@@ -545,18 +543,26 @@ class MainActivity : AppCompatActivity() {
         binding.ivPreview.rotation = (p.rotate90Steps * 90f) + p.tiltDegrees
 
         val base = basePreviewBitmap ?: return
+        if (base.isRecycled) return
         if (!p.needsPixelPipeline()) {
             faceRenderJob?.cancel()
+            facePreviewBitmap = null
             binding.ivPreview.setImageBitmap(base)
         } else {
             faceRenderJob?.cancel()
+            val paramsSnapshot = p.copy()
             faceRenderJob = lifecycleScope.launch {
                 val processed = withContext(Dispatchers.Default) {
-                    LightroomEngine.applyRecipeAndFace(base, p)
+                    try {
+                        LightroomEngine.applyRecipeAndFace(base, paramsSnapshot)
+                    } catch (_: Throwable) {
+                        base
+                    }
                 }
-                facePreviewBitmap?.recycle()
-                facePreviewBitmap = processed
-                binding.ivPreview.setImageBitmap(processed)
+                if (!processed.isRecycled) {
+                    facePreviewBitmap = processed
+                    binding.ivPreview.setImageBitmap(processed)
+                }
             }
         }
     }

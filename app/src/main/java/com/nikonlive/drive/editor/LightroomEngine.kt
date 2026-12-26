@@ -28,6 +28,7 @@ object LightroomEngine {
     private val hslCenters = floatArrayOf(0f, 30f, 60f, 120f, 180f, 240f, 275f, 315f)
 
     fun applyRecipeAndFace(source: Bitmap, params: EditParams): Bitmap {
+        if (source.isRecycled || source.width <= 0 || source.height <= 0) return source
         val recipe = params.lrRecipe
         val hasRecipe = recipe != null && recipe.isActive()
         val hasFace = params.faceBrighten > 0.5f
@@ -40,9 +41,9 @@ object LightroomEngine {
 
         if (hasRecipe && recipe != null) {
             // 1. Precompute 256-entry RGB Tone LUTs (Whites + Blacks + Dehaze + Parametric + Point Curves)
-            val lutR = buildChannelLut(recipe, recipe.toneCurveRed)
-            val lutG = buildChannelLut(recipe, recipe.toneCurveGreen)
-            val lutB = buildChannelLut(recipe, recipe.toneCurveBlue)
+            val lutR = buildChannelLut(recipe, recipe.safeToneCurveRed())
+            val lutG = buildChannelLut(recipe, recipe.safeToneCurveGreen())
+            val lutB = buildChannelLut(recipe, recipe.safeToneCurveBlue())
 
             val useHsl = recipe.hasHslAdjustments()
             val useGrade = recipe.hasColorGrading()
@@ -102,9 +103,9 @@ object LightroomEngine {
                         for (band in 0 until 8) {
                             val weight = hueBandWeight(hueDeg, band)
                             if (weight > 0.001f) {
-                                dHue += weight * (recipe.hslHue.getOrElse(band) { 0f } * 0.30f) // max +-30 deg
-                                dSat += weight * (recipe.hslSat.getOrElse(band) { 0f } / 100f)
-                                dLum += weight * (recipe.hslLum.getOrElse(band) { 0f } / 100f)
+                                dHue += weight * (recipe.safeHslHue().getOrElse(band) { 0f } * 0.30f) // max +-30 deg
+                                dSat += weight * (recipe.safeHslSat().getOrElse(band) { 0f } / 100f)
+                                dLum += weight * (recipe.safeHslLum().getOrElse(band) { 0f } / 100f)
                             }
                         }
                         val newHue = ((hueDeg + dHue) % 360f + 360f) % 360f
@@ -173,8 +174,8 @@ object LightroomEngine {
      * Parametric Tone Curve, Master RGB Point Curve, and individual R/G/B Point Curve.
      */
     fun buildChannelLut(recipe: LightroomRecipe, channelCurve: List<CurvePoint>): IntArray {
-        val masterCurveLut = if (recipe.toneCurveRgb.size >= 2) {
-            buildMonotoneSplineLut(recipe.toneCurveRgb)
+        val masterCurveLut = if (recipe.safeToneCurveRgb().size >= 2) {
+            buildMonotoneSplineLut(recipe.safeToneCurveRgb())
         } else null
 
         val chanCurveLut = if (channelCurve.size >= 2) {
