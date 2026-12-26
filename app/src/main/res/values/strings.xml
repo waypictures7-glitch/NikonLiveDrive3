@@ -7,8 +7,9 @@
     <string name="btn_save_preset">Simpan Preset</string>
     <string name="btn_reset_edit">Reset</string>
     <string name="btn_delete">Hapus</string>
-    <string name="btn_qr">QR Tamu</string>
+    <string name="btn_qr">QR</string>
     <string name="btn_settings">Pengaturan</string>
-    <string name="btn_import_test">Impor Foto</string>
-    <string name="empty_gallery_hint">Hubungkan kamera Nikon lewat kabel USB OTG dan tekan tombol shutter, atau tekan "Impor Foto" untuk uji coba.</string>
+    <string name="btn_import_test">Galeri</string>
+    <string name="btn_sync_camera">↻</string>
+    <string name="empty_gallery_hint">Hubungkan kamera Nikon lewat kabel USB OTG dan tekan tombol shutter, atau tekan "Galeri" untuk uji coba.</string>
 </resources>

@@ -143,15 +143,24 @@ class MainActivity : AppCompatActivity() {
     private fun applyStorageSourceModeUi() {
         // All 3 DigiCam-style storage modes keep Nikon USB OTG active and allow gallery import
         binding.btnImportPhoto.visibility = View.VISIBLE
-        val mode = settingsRepo.load().storageSourceMode
-        val modeShort = when (mode) {
-            StorageSourceMode.CAMERA_ONLY -> "Simpan: Kamera Only"
-            StorageSourceMode.SMARTPHONE_ONLY -> "Simpan: Smartphone Only"
-            StorageSourceMode.BOTH -> "Simpan: Kamera + HP"
-        }
+        refreshCameraStatusHeader()
+    }
+
+    private fun refreshCameraStatusHeader() {
         val cam = nikonUsbManager.connectedCamera.value
         if (cam != null) {
-            binding.tvCameraStatus.text = "${cam.displayLabel()} • $modeShort"
+            val modeShort = when (settingsRepo.load().storageSourceMode) {
+                StorageSourceMode.CAMERA_ONLY -> "Kamera Only"
+                StorageSourceMode.SMARTPHONE_ONLY -> "HP Only"
+                StorageSourceMode.BOTH -> "Kamera+HP"
+            }
+            val count = nikonUsbManager.liveFileCount.value
+            val countPart = if (count > 0) " • $count file" else ""
+            binding.tvCameraStatus.text = "${cam.displayLabel()}$countPart • $modeShort"
+            binding.viewCameraDot.setBackgroundColor(Color.parseColor("#22C55E"))
+        } else {
+            binding.tvCameraStatus.text = getString(R.string.camera_disconnected)
+            binding.viewCameraDot.setBackgroundColor(Color.parseColor("#EF4444"))
         }
     }
 
@@ -210,7 +219,21 @@ class MainActivity : AppCompatActivity() {
     private fun setupTopBarAndActions() {
         binding.tvCameraStatus.setOnClickListener {
             nikonUsbManager.scanConnectedDevices()
-            showCompactPill("Menarik foto terbaru dari Nikon…", "#FFE100")
+            showCompactPill("Memeriksa foto baru dari Nikon…", "#FFE100")
+        }
+        binding.tvCameraStatus.setOnLongClickListener {
+            nikonUsbManager.pullLatestPhotoFromCamera()
+            showCompactPill("Menarik 1 foto terakhir dari SD Nikon…", "#FFE100")
+            true
+        }
+        binding.btnSyncCamera.setOnClickListener {
+            nikonUsbManager.scanConnectedDevices()
+            showCompactPill("Memeriksa foto baru dari Nikon…", "#FFE100")
+        }
+        binding.btnSyncCamera.setOnLongClickListener {
+            nikonUsbManager.pullLatestPhotoFromCamera()
+            showCompactPill("Menarik 1 foto terakhir dari SD Nikon…", "#FFE100")
+            true
         }
         binding.btnSettings.setOnClickListener {
             val dlg = SettingsDialogFragment()
@@ -402,18 +425,31 @@ class MainActivity : AppCompatActivity() {
 
     private fun observeCamera() {
         lifecycleScope.launch {
-            nikonUsbManager.connectedCamera.collect { cam ->
-                if (cam != null) {
-                    val modeShort = when (settingsRepo.load().storageSourceMode) {
-                        StorageSourceMode.CAMERA_ONLY -> "Kamera Only"
-                        StorageSourceMode.SMARTPHONE_ONLY -> "HP Only"
-                        StorageSourceMode.BOTH -> "Kamera+HP"
+            nikonUsbManager.connectedCamera.collect {
+                refreshCameraStatusHeader()
+            }
+        }
+
+        lifecycleScope.launch {
+            nikonUsbManager.liveFileCount.collect {
+                refreshCameraStatusHeader()
+            }
+        }
+
+        lifecycleScope.launch {
+            var isFirstStatus = true
+            nikonUsbManager.statusLog.collect { msg ->
+                if (isFirstStatus) {
+                    isFirstStatus = false
+                    return@collect
+                }
+                if (msg.isNotBlank() && msg != "Kamera Nikon belum terkoneksi") {
+                    val color = when {
+                        msg.startsWith("✓") || msg.startsWith("Siap") -> "#22C55E"
+                        msg.startsWith("Error") || msg.startsWith("Gagal") || msg.startsWith("Izin") -> "#EF4444"
+                        else -> "#FFE100"
                     }
-                    binding.tvCameraStatus.text = "${cam.displayLabel()} • $modeShort"
-                    binding.viewCameraDot.setBackgroundColor(Color.parseColor("#22C55E"))
-                } else {
-                    binding.tvCameraStatus.text = getString(R.string.camera_disconnected)
-                    binding.viewCameraDot.setBackgroundColor(Color.parseColor("#EF4444"))
+                    showCompactPill(msg, color)
                 }
             }
         }
