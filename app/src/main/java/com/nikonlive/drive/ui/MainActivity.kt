@@ -210,7 +210,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupTopBarAndActions() {
         binding.tvCameraStatus.setOnClickListener {
             nikonUsbManager.scanConnectedDevices()
-            showCompactPill("Memindai ulang kamera Nikon…", "#FFE100")
+            showCompactPill("Menarik foto terbaru dari Nikon…", "#FFE100")
         }
         binding.btnSettings.setOnClickListener {
             val dlg = SettingsDialogFragment()

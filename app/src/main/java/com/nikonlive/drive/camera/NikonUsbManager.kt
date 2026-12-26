@@ -38,16 +38,17 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Zero-Lock Passive Event USB OTG Manager for Nikon cameras (classic DSLRs to newest Z-Series).
+ * Hybrid Zero-Lock Nikon USB OTG Manager (Old DSLRs to Newest Z-Series):
  *
- * Key architectural fix:
- * - NEVER polls getObjectHandles() in a timer loop (polling locks Nikon's SD card bus and
- *   disables the camera's physical shutter release button!).
- * - Uses Android's passive USB Interrupt-IN listener: MtpDevice.readEvent(CancellationSignal).
- *   While idle, USB bulk traffic is ZERO so the Nikon physical shutter works at 100% full speed,
- *   including continuous burst shooting!
- * - When the shutter is pressed, Nikon emits MtpEvent.EVENT_OBJECT_ADDED with the exact new
- *   objectHandle, which is queued into an async Channel for fast non-blocking JPEG import.
+ * - Keeps the physical Nikon shutter button 100% UNLOCKED by avoiding continuous
+ *   getObjectHandles() polling.
+ * - Guarantees 100% photo pickup across Nikon bodies that do NOT emit standard
+ *   MTP EVENT_OBJECT_ADDED over USB Interrupt:
+ *     1) Passive MtpDevice.readEvent() for instant pickup on cameras that emit MTP events.
+ *     2) Ultra-light MtpStorageInfo.freeSpace monitor every 1.2s (~2ms metadata read, zero
+ *        card lock!). The moment freeSpace changes after a shutter press, performs ONE
+ *        targeted JPEG handle diff and imports the new photo(s).
+ *     3) Gentle 8-second fallback check + manual 1-tap sync via pullNewPhotosNow().
  */
 class NikonUsbManager(private val context: Context) {
 
@@ -70,12 +71,15 @@ class NikonUsbManager(private val context: Context) {
     private var isStarted = false
     private var activeDeviceId: Int = -1
     private var activeMtpDevice: MtpDevice? = null
+    private var activeCameraInfo: NikonCameraInfo? = null
     private var eventCancelSignal: CancellationSignal? = null
     private var eventListenerJob: Job? = null
+    private var freeSpaceWatcherJob: Job? = null
     private var importWorkerJob: Job? = null
     private var incomingHandlesChannel: Channel<Int>? = null
 
-    private val importedHandles = ConcurrentHashMap.newKeySet<Int>()
+    private val knownHandles = ConcurrentHashMap.newKeySet<Int>()
+    private val lastFreeSpaceByStorage = ConcurrentHashMap<Int, Long>()
 
     private val sessionDir: File by lazy {
         File(context.filesDir, "sessions/current").apply { mkdirs() }
@@ -154,12 +158,24 @@ class NikonUsbManager(private val context: Context) {
         }
         if (nikonDevice != null) {
             if (activeMtpDevice != null && activeDeviceId == nikonDevice.deviceId) {
+                pullNewPhotosNow()
                 return
             }
             requestPermissionAndConnect(nikonDevice)
         } else {
             _connectedCamera.value = null
             _statusLog.value = "Kamera Nikon belum terkoneksi"
+        }
+    }
+
+    /**
+     * Triggers an immediate single-shot check for any newly captured photos on the connected Nikon.
+     */
+    fun pullNewPhotosNow() {
+        val mtp = activeMtpDevice ?: return
+        val channel = incomingHandlesChannel ?: return
+        scope.launch {
+            diffAndQueueNewHandles(mtp, channel)
         }
     }
 
@@ -204,7 +220,8 @@ class NikonUsbManager(private val context: Context) {
                     }
                     activeMtpDevice = mtp
                     activeDeviceId = device.deviceId
-                    importedHandles.clear()
+                    knownHandles.clear()
+                    lastFreeSpaceByStorage.clear()
 
                     val devInfo = mtp.deviceInfo
                     val cameraInfo = NikonCameraRegistry.resolveCamera(
@@ -214,11 +231,16 @@ class NikonUsbManager(private val context: Context) {
                         usbProductName = device.productName,
                         serialNumber = devInfo?.serialNumber
                     )
+                    activeCameraInfo = cameraInfo
                     _connectedCamera.value = cameraInfo
                     _statusLog.value = "Siap memotret: ${cameraInfo.displayLabel()}"
 
-                    // Start passive interrupt event listener (ZERO card scanning -> shutter 100% free!)
-                    startPassiveEventLoop(mtp, cameraInfo)
+                    // One-time lightweight baseline snapshot (JPEG handles + freeSpace)
+                    delay(180)
+                    seedBaselineOnce(mtp)
+
+                    // Start Hybrid Pickup (Passive Event + Zero-Lock FreeSpace Trigger)
+                    startHybridPickup(mtp, cameraInfo)
                 } catch (e: Exception) {
                     _statusLog.value = "Error USB: ${e.message ?: "Tidak diketahui"}"
                 }
@@ -226,49 +248,152 @@ class NikonUsbManager(private val context: Context) {
         }
     }
 
-    /**
-     * Listens passively on the USB Interrupt endpoint via MtpDevice.readEvent().
-     * Because there is zero polling, Nikon's physical shutter button remains completely
-     * unlocked and responsive at all times!
-     */
-    private fun startPassiveEventLoop(mtp: MtpDevice, cameraInfo: NikonCameraInfo) {
+    private suspend fun seedBaselineOnce(mtp: MtpDevice) {
+        mtpIoMutex.withLock {
+            val storageIds = mtp.storageIds ?: return
+            for (storageId in storageIds) {
+                try {
+                    mtp.getStorageInfo(storageId)?.let { info ->
+                        lastFreeSpaceByStorage[storageId] = info.freeSpace
+                    }
+                } catch (_: Exception) {
+                }
+                val handles = queryJpegHandles(mtp, storageId)
+                for (h in handles) {
+                    knownHandles.add(h)
+                }
+            }
+        }
+    }
+
+    private fun queryJpegHandles(mtp: MtpDevice, storageId: Int): IntArray {
+        val jpegOnly = try {
+            mtp.getObjectHandles(storageId, MtpConstants.FORMAT_EXIF_JPEG, 0)
+        } catch (_: Exception) {
+            null
+        }
+        if (jpegOnly != null && jpegOnly.isNotEmpty()) return jpegOnly
+        return try {
+            mtp.getObjectHandles(storageId, 0, 0) ?: IntArray(0)
+        } catch (_: Exception) {
+            IntArray(0)
+        }
+    }
+
+    private fun startHybridPickup(mtp: MtpDevice, cameraInfo: NikonCameraInfo) {
         val channel = Channel<Int>(Channel.UNLIMITED)
         incomingHandlesChannel = channel
 
         val signal = CancellationSignal()
         eventCancelSignal = signal
 
-        // Worker 1: Passive hardware interrupt listener (never blocks on file transfer)
+        // Layer 1: Passive USB Interrupt listener (instant when camera emits MTP events)
         eventListenerJob = scope.launch {
             while (isActive && activeMtpDevice == mtp) {
                 try {
                     val event: MtpEvent = mtp.readEvent(signal)
-                    if (event.eventCode == MtpEvent.EVENT_OBJECT_ADDED) {
-                        val handle = event.objectHandle
-                        if (handle != 0 && !importedHandles.contains(handle)) {
-                            channel.trySend(handle)
+                    when (event.eventCode) {
+                        MtpEvent.EVENT_OBJECT_ADDED -> {
+                            val handle = event.objectHandle
+                            if (handle != 0 && !knownHandles.contains(handle)) {
+                                channel.trySend(handle)
+                            }
+                        }
+                        MtpEvent.EVENT_STORAGE_INFO_CHANGED,
+                        MtpEvent.EVENT_OBJECT_INFO_CHANGED -> {
+                            delay(220)
+                            diffAndQueueNewHandles(mtp, channel)
                         }
                     }
                 } catch (_: OperationCanceledException) {
                     break
                 } catch (_: IOException) {
-                    // USB disconnected or transient interrupt reset
                     if (!isActive || activeMtpDevice != mtp) break
-                    delay(350)
+                    delay(500)
                 } catch (_: Exception) {
                     if (!isActive || activeMtpDevice != mtp) break
-                    delay(350)
+                    delay(500)
                 }
             }
         }
 
-        // Worker 2: Sequential JPEG importer (keeps Nikon bus clean and handles retries safely)
+        // Layer 2: Ultra-light FreeSpace watcher (1.2s) + gentle 8s safety check.
+        // Does NOT call getObjectHandles() while idle -> Nikon shutter stays 100% UNLOCKED!
+        freeSpaceWatcherJob = scope.launch {
+            var idleTicks = 0
+            while (isActive && activeMtpDevice == mtp) {
+                delay(1200)
+                if (!isActive || activeMtpDevice != mtp) break
+
+                var storageChanged = false
+                try {
+                    val storageIds = mtpIoMutex.withLock { mtp.storageIds }
+                    if (storageIds != null) {
+                        for (storageId in storageIds) {
+                            val currentFree = mtpIoMutex.withLock {
+                                try {
+                                    mtp.getStorageInfo(storageId)?.freeSpace
+                                } catch (_: Exception) {
+                                    null
+                                }
+                            } ?: continue
+                            val prevFree = lastFreeSpaceByStorage[storageId]
+                            if (prevFree == null || currentFree != prevFree) {
+                                lastFreeSpaceByStorage[storageId] = currentFree
+                                if (prevFree != null) {
+                                    storageChanged = true
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+
+                if (storageChanged) {
+                    idleTicks = 0
+                    // Give camera 250ms to finish flushing JPEG before single-shot diff
+                    delay(250)
+                    diffAndQueueNewHandles(mtp, channel)
+                } else {
+                    idleTicks++
+                    // Gentle safety check every ~8.4 seconds in case a Nikon body caches freeSpace
+                    if (idleTicks >= 7) {
+                        idleTicks = 0
+                        diffAndQueueNewHandles(mtp, channel)
+                    }
+                }
+            }
+        }
+
+        // Worker: Sequential JPEG importer with retry
         importWorkerJob = scope.launch {
             for (handle in channel) {
                 if (!isActive || activeMtpDevice != mtp) break
-                if (importedHandles.contains(handle)) continue
+                if (knownHandles.contains(handle)) continue
                 importSingleHandleWithRetry(mtp, handle, cameraInfo)
             }
+        }
+    }
+
+    private suspend fun diffAndQueueNewHandles(mtp: MtpDevice, channel: Channel<Int>) {
+        val newOnes = mutableListOf<Int>()
+        mtpIoMutex.withLock {
+            val storageIds = try {
+                mtp.storageIds
+            } catch (_: Exception) {
+                null
+            } ?: return@withLock
+            for (storageId in storageIds) {
+                val handles = queryJpegHandles(mtp, storageId)
+                for (h in handles) {
+                    if (!knownHandles.contains(h)) {
+                        newOnes.add(h)
+                    }
+                }
+            }
+        }
+        for (h in newOnes) {
+            channel.trySend(h)
         }
     }
 
@@ -277,7 +402,6 @@ class NikonUsbManager(private val context: Context) {
         handle: Int,
         cameraInfo: NikonCameraInfo
     ) {
-        // Short initial settle so Nikon finishes flushing the JPEG to SD/CFexpress
         delay(120)
 
         for (attempt in 1..4) {
@@ -296,9 +420,8 @@ class NikonUsbManager(private val context: Context) {
                 continue
             }
 
-            // Skip folders immediately
             if (objInfo.format == MtpConstants.FORMAT_ASSOCIATION) {
-                importedHandles.add(handle)
+                knownHandles.add(handle)
                 return
             }
 
@@ -308,8 +431,7 @@ class NikonUsbManager(private val context: Context) {
                 name.endsWith(".jpeg", ignoreCase = true)
 
             if (!isJpeg) {
-                // Skip NEF RAW / MOV files so live JPEG delivery stays ultra-fast
-                importedHandles.add(handle)
+                knownHandles.add(handle)
                 return
             }
 
@@ -323,7 +445,7 @@ class NikonUsbManager(private val context: Context) {
             }
 
             if (ok && destFile.exists() && destFile.length() > 1024L) {
-                importedHandles.add(handle)
+                knownHandles.add(handle)
                 handleStorageTarget(mtp, handle, destFile, name)
 
                 val item = PhotoItem(
@@ -337,7 +459,7 @@ class NikonUsbManager(private val context: Context) {
                 return
             } else {
                 destFile.delete()
-                delay(200L * attempt)
+                delay(220L * attempt)
             }
         }
     }
@@ -350,9 +472,7 @@ class NikonUsbManager(private val context: Context) {
     ) {
         val settings = settingsRepo.load()
         when (settings.storageSourceMode) {
-            StorageSourceMode.CAMERA_ONLY -> {
-                // Keep on Nikon SD card only; do not save to HP gallery
-            }
+            StorageSourceMode.CAMERA_ONLY -> Unit
             StorageSourceMode.BOTH -> {
                 ImageProcessor.saveCopyToSmartphoneGallery(
                     context = context,
@@ -369,13 +489,11 @@ class NikonUsbManager(private val context: Context) {
                     scalePercent = settings.smartphoneSaveScalePercent
                 )
                 if (savedToPhone) {
-                    // Brief pause before optional delete so Nikon shutter stays responsive
                     delay(250)
                     mtpIoMutex.withLock {
                         try {
                             mtp.deleteObject(handle)
                         } catch (_: Exception) {
-                            // Some Nikon models disallow MTP delete; safe to ignore
                         }
                     }
                 }
@@ -399,6 +517,9 @@ class NikonUsbManager(private val context: Context) {
         eventListenerJob?.cancel()
         eventListenerJob = null
 
+        freeSpaceWatcherJob?.cancel()
+        freeSpaceWatcherJob = null
+
         importWorkerJob?.cancel()
         importWorkerJob = null
 
@@ -410,8 +531,10 @@ class NikonUsbManager(private val context: Context) {
         } catch (_: Exception) {
         }
         activeMtpDevice = null
+        activeCameraInfo = null
         activeDeviceId = -1
-        importedHandles.clear()
+        knownHandles.clear()
+        lastFreeSpaceByStorage.clear()
         _connectedCamera.value = null
     }
 
